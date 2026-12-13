@@ -7,7 +7,7 @@ from collections import defaultdict
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -117,6 +117,20 @@ def get_reading(rid: str):
     if not r:
         raise HTTPException(404, "Reading not found")
     return r
+
+
+@app.delete("/api/readings/{rid}")
+def delete_reading(rid: str):
+    """Privacy: the reading id is the only key, so whoever has the link can delete it (it's a party game)."""
+    if not db.get_reading(rid):
+        raise HTTPException(404, "Reading not found")
+    with db.conn() as c:
+        c.execute("DELETE FROM readings WHERE id=?", (rid,))
+        c.execute("DELETE FROM tipi WHERE reading_id=?", (rid,))
+        c.execute("DELETE FROM ratings WHERE reading_id=?", (rid,))
+        c.execute("DELETE FROM guesses WHERE guesser_id=? OR target_id=? OR guessed_id=?", (rid, rid, rid))
+        c.execute("DELETE FROM blind_trials WHERE reading_id=? OR decoy_id=?", (rid, rid))
+    return {"deleted": rid}
 
 
 # ---------- Spotify login (own playlists) ----------
@@ -365,3 +379,23 @@ def validation():
         "grounding": {"citations_kept": kept, "citations_dropped": dropped,
                       "hallucination_rate": round(dropped / (kept + dropped), 3) if kept + dropped else None},
     }
+
+
+@app.get("/api/validation/export.csv", response_class=PlainTextResponse)
+def export_csv():
+    """Anonymous per-event rows for analysis in a notebook/spreadsheet (no names, no songs)."""
+    import csv
+    import io
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["kind", "reading_id", "other_id", "correct", "chance", "created"])
+    with db.conn() as c:
+        for r in c.execute("SELECT reading_id, decoy_id, chose_own, created FROM blind_trials"):
+            w.writerow(["blind", r[0], r[1], r[2], 0.5, r[3]])
+        for r in c.execute("SELECT guesser_id, target_id, target_id=guessed_id, n_options, created FROM guesses"):
+            w.writerow(["guess", r[0], r[1], r[2], round(1 / r[3], 3) if r[3] else "", r[4]])
+        for r in c.execute("SELECT t.reading_id, t.scores, r.reading, t.created FROM tipi t JOIN readings r ON r.id=t.reading_id"):
+            selfr, pred = json.loads(r[1]), json.loads(r[2])["traits"]
+            for trait in llm.TRAITS:
+                w.writerow([f"tipi_{trait}", r[0], "", f"{pred[trait]['score']}|{selfr[trait]}", "", r[3]])
+    return buf.getvalue()

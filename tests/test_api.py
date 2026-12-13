@@ -93,3 +93,15 @@ def test_spotify_routes_without_login():
     assert r.status_code == 307 and "accounts.spotify.com/authorize" in r.headers["location"]
     assert c.get("/callback?error=access_denied", follow_redirects=False).headers["location"].endswith("error=denied")
     assert c.get("/callback?code=x&state=bogus", follow_redirects=False).headers["location"].endswith("error=failed")
+
+
+def test_delete_and_export():
+    rid = make("Temp")["id"]
+    other = make("Other")["id"]
+    c.post(f"/api/blind/{rid}", json={"picked_id": rid, "other_id": other})
+    c.post(f"/api/readings/{rid}/tipi", json={"answers": [5] * 10})
+    csv = c.get("/api/validation/export.csv").text
+    assert csv.startswith("kind,") and rid in csv and "Temp" not in csv
+    assert c.delete(f"/api/readings/{rid}").status_code == 200
+    assert c.get(f"/api/readings/{rid}").status_code == 404
+    assert rid not in c.get("/api/validation/export.csv").text

@@ -117,12 +117,17 @@ async function reading(id) {
   <div class="card"><div class="row" id="stars">${[1, 2, 3, 4, 5].map((n) => `<button class="ghost" data-s="${n}">${"★".repeat(n)}</button>`).join("")}</div></div>
   <div class="card"><b>Prove it isn't a horoscope.</b> <span class="sub">Vague readings fit everyone. Can you pick your own reading out of two when the songs are hidden?</span>
    <p><a class="btn" href="#/blind/${id}">Take the blind test</a> <a class="btn ghost" href="#/tipi/${id}">Compare with a real personality quiz</a></p></div>
-  <p class="row"><button class="ghost" id="copy">Copy link</button><button class="ghost" id="share">Share as text</button></p>`);
+  <p class="row"><button class="ghost" id="copy">Copy link</button><button class="ghost" id="share">Share as text</button><button class="ghost" id="del">Delete my data</button></p>`);
   document.querySelectorAll("#stars button").forEach((b) => b.onclick = async () => {
     await api(`/api/readings/${id}/rating`, { method: "POST", json: { stars: +b.dataset.s } });
     document.getElementById("stars").innerHTML = `<span class="ok">Thanks! Ratings alone can't prove accuracy, which is why the blind test exists.</span>`;
   });
   document.getElementById("copy").onclick = (e) => { copyText(location.href); e.target.textContent = "Copied!"; };
+  document.getElementById("del").onclick = async (e) => {
+    if (e.target.dataset.sure !== "1") { e.target.dataset.sure = "1"; e.target.textContent = "Tap again to delete forever"; return; }
+    await api("/api/readings/" + id, { method: "DELETE" });
+    html(`<h1>Deleted.</h1><p class="sub">Your songs, reading and test answers are gone.</p><a class="btn" href="#/">Home</a>`);
+  };
   document.getElementById("share").onclick = async (e) => {
     const text = `🎧 Devana says ${d.name} is "${r.headline}"\n\n` +
       (r.scenarios || []).slice(0, 3).map((s) => `• ${s.situation}: ${s.prediction}`).join("\n") +
@@ -268,6 +273,7 @@ async function statsView() {
     <table>${Object.entries(v.tipi.pearson_r).map(([k, r]) => `<tr><td style="text-transform:capitalize">${k}</td><td>${r ?? "–"}</td></tr>`).join("")}</table>
     <p class="sub">Published research finds music–personality correlations of roughly 0.1–0.3, so small values are normal.</p></div>
   <div class="card"><h2>Hallucination guard</h2><p>${v.grounding.citations_dropped} of ${v.grounding.citations_kept + v.grounding.citations_dropped} song citations were invented by the model and removed (${pct(v.grounding.hallucination_rate)}).</p></div>
+  <p><a class="btn ghost" href="/api/validation/export.csv">Download anonymous data (CSV)</a></p>
   <div class="card"><h2>Star ratings (the Barnum trap)</h2><p>${v.ratings.count} ratings, average ${v.ratings.average_stars ?? "–"} ★. Compare with the blind test above.</p></div>`);
 }
 
