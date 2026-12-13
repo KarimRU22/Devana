@@ -247,7 +247,14 @@ async function room(code) {
 
 const membersHtml = (ms, mine) => ms.map((m) => `<div>${m.you ? "⭐ " : ""}<b>${esc(m.name)}</b>${m.you ? ` · <a href="#/r/${mine}" style="color:var(--acc)">${esc(m.headline)}</a>` : ""}</div>`).join("") || "<span class='sub'>Nobody yet.</span>";
 let poller = null;
-const supHtml = (s) => `<div class="card"><p dir="auto"><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a) => `<div class="card"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}</div>`;
+const supHtml = (s) => `<div class="card"><p dir="auto"><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a, i) => `<div class="card award" ${i ? "hidden" : ""} dir="auto"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}
+  ${(s.awards || []).length > 1 ? `<button class="ghost" onclick="revealNext(this)">🥁 Reveal next award</button>` : ""}</div>`;
+// Party pacing: awards appear one at a time.
+window.revealNext = (btn) => {
+  const next = btn.parentElement.querySelector(".award[hidden]");
+  if (next) next.hidden = false;
+  if (!btn.parentElement.querySelector(".award[hidden]")) btn.remove();
+};
 
 async function gameView(code) {
   const mine = me(code);
