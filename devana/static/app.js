@@ -18,7 +18,8 @@ async function api(path, opts = {}) {
 function inputForm(room) {
   return `
   <div class="card">
-    <label>Your name</label><input id="name" maxlength="40" placeholder="e.g. Karim">
+    <div class="row"><div><label>Your name</label><input id="name" maxlength="40" placeholder="e.g. Karim"></div>
+    <div style="flex:0 0 200px"><label>Reading language</label><select id="lang">${(INFO.languages || ["English"]).map((l) => `<option ${l === localStorage.getItem("devana:lang") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div></div>
     <div class="tabs">
       <button data-t="paste" class="on">Paste songs</button><button data-t="image">Screenshot</button>
       <button data-t="spotify">Spotify link</button><button data-t="sample">Try a sample</button>
@@ -43,6 +44,7 @@ function wireForm(room, onDone) {
     const fd = new FormData();
     fd.append("name", document.getElementById("name").value.trim() || "Anonymous");
     if (room) fd.append("room", room);
+    const lang = document.getElementById("lang").value; fd.append("language", lang); localStorage.setItem("devana:lang", lang);
     if (tab === "paste") fd.append("text", document.getElementById("text").value);
     if (tab === "image") { const f = document.getElementById("image").files[0]; if (f) fd.append("image", f); }
     if (tab === "spotify") fd.append("spotify_url", document.getElementById("spotify").value);

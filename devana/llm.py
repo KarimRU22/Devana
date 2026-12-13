@@ -6,6 +6,8 @@ import random
 from . import config
 from .parsing import track_label
 
+LANGUAGES = ["English", "Arabic (Egyptian dialect)", "Arabic (Modern Standard)", "Turkish", "French", "Spanish", "German"]
+
 TRAITS = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
 
 SCENARIOS = [
@@ -33,6 +35,9 @@ From a person's songs you write a playful reading. Rules:
 - Big Five scores (0-100) are rough guesses; research links music taste to personality only weakly,
   so keep confidence honest and say what the guess rests on.
 - If the list is short or ambiguous, say so in the caveat and lower confidence.
+- Avoid Barnum statements (things true of almost everyone, like "you value deep connections").
+  Each prediction must be distinctive enough that a friend could tell this person apart from others.
+- Write all text values in {language}. Keep the JSON keys in English.
 Return ONLY JSON matching this shape:
 {"headline": "a 2-5 word archetype title",
  "identity": "2-3 sentences on their musical identity",
@@ -113,7 +118,7 @@ def _sanitize(reading: dict) -> dict:
     return reading
 
 
-def make_reading(tracks, seed: str = "") -> dict:
+def make_reading(tracks, seed: str = "", language: str = "English") -> dict:
     scenarios = pick_scenarios(seed or json.dumps(tracks[:5]))
     if config.MOCK:
         reading = _mock_reading(tracks, scenarios)
@@ -121,7 +126,7 @@ def make_reading(tracks, seed: str = "") -> dict:
         songs = "\n".join(f"- {track_label(t)}" for t in tracks)
         user = (f"Songs ({len(tracks)}):\n{songs}\n\nWrite predictions for exactly these situations:\n"
                 + "\n".join(f"- {s}" for s in scenarios))
-        reading = _chat_json(SYSTEM, user)
+        reading = _chat_json(SYSTEM.replace("{language}", language), user)
     return ground_evidence(_sanitize(reading), tracks)
 
 
@@ -165,7 +170,7 @@ Also name the group's overall vibe. Return ONLY JSON:
 {"group_vibe": "one sentence", "awards": [{"name": "exact name given", "award": "Most likely to ...", "reason": "..."}]}"""
 
 
-def make_superlatives(members) -> dict:
+def make_superlatives(members, language: str = "English") -> dict:
     """members: list of {name, reading}"""
     if config.MOCK:
         return {"group_vibe": "(mock) A group chat that is 80% voice notes.",
@@ -174,7 +179,7 @@ def make_superlatives(members) -> dict:
     brief = [{"name": m["name"], "headline": m["reading"].get("headline"),
               "tags": m["reading"].get("vibe_tags"),
               "traits": {k: v["score"] for k, v in m["reading"]["traits"].items()}} for m in members]
-    out = _chat_json(SUPERLATIVE_SYSTEM, json.dumps(brief), max_tokens=900)
+    out = _chat_json(SUPERLATIVE_SYSTEM + f"\nWrite the text in {language}; keep JSON keys and names unchanged.", json.dumps(brief, ensure_ascii=False), max_tokens=900)
     valid = {m["name"] for m in members}
     out["awards"] = [a for a in out.get("awards", []) if a.get("name") in valid]
     return out

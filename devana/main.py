@@ -3,9 +3,10 @@ import random
 import secrets
 import string
 import time
+from collections import defaultdict
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -20,6 +21,19 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 db.init()
 
 MAX_IMAGE = 6 * 1024 * 1024
+RATE_LIMIT = (20, 3600)  # AI calls per IP per hour: protects the owner's OpenAI key when friends use it
+_calls: dict[str, list[float]] = defaultdict(list)
+
+
+def rate_limit(request: Request):
+    if config.MOCK:
+        return
+    ip = request.client.host if request.client else "?"
+    now = time.time()
+    _calls[ip] = [t for t in _calls[ip] if now - t < RATE_LIMIT[1]]
+    if len(_calls[ip]) >= RATE_LIMIT[0]:
+        raise HTTPException(429, "Slow down! Too many readings from this device, try again later.")
+    _calls[ip].append(now)
 
 
 @app.get("/")
@@ -30,7 +44,7 @@ def index():
 @app.get("/api/info")
 def info():
     return {"mock": config.MOCK, "model": None if config.MOCK else config.OPENAI_MODEL,
-            "spotify": bool(config.SPOTIFY_CLIENT_ID), "samples": list(SAMPLES), "tipi_items": tipi.ITEMS}
+            "spotify": bool(config.SPOTIFY_CLIENT_ID), "languages": llm.LANGUAGES, "samples": list(SAMPLES), "tipi_items": tipi.ITEMS}
 
 
 def _room_exists(code):
@@ -39,11 +53,14 @@ def _room_exists(code):
 
 
 @app.post("/api/readings")
-async def create_reading(name: str = Form(..., max_length=40), text: str = Form(""),
+async def create_reading(request: Request, name: str = Form(..., max_length=40), text: str = Form(""),
                          spotify_url: str = Form(""), sample: str = Form(""),
-                         room: str = Form(""), image: Optional[UploadFile] = File(None)):
+                         room: str = Form(""), language: str = Form("English"), image: Optional[UploadFile] = File(None)):
     """One endpoint, four input sources: pasted text, screenshot, Spotify link, built-in sample."""
     name = name.strip() or "Anonymous"
+    if language not in llm.LANGUAGES:
+        language = "English"
+    rate_limit(request)
     room = room.strip().upper() or None
     if room and not _room_exists(room):
         raise HTTPException(404, "Room not found")
@@ -69,7 +86,8 @@ async def create_reading(name: str = Form(..., max_length=40), text: str = Form(
         tracks, source = parse_tracks(text, config.MAX_TRACKS), "paste"
     if len(tracks) < 3:
         raise HTTPException(422, "Need at least 3 songs to read your vibe.")
-    reading = llm.make_reading(tracks, seed=name + str(time.time()))
+    reading = llm.make_reading(tracks, seed=name + str(time.time()), language=language)
+    reading["language"] = language
     rid = db.save_reading(name, tracks, reading, source, room)
     return {"id": rid, "name": name, "source": source, "tracks": tracks, "reading": reading}
 
@@ -110,12 +128,15 @@ def get_room(code: str):
 
 
 @app.post("/api/rooms/{code}/superlatives")
-def superlatives(code: str):
+def superlatives(code: str, request: Request):
     code = code.upper()
     members = db.room_readings(code)
     if len(members) < 2:
         raise HTTPException(422, "Need at least 2 people in the room")
-    out = llm.make_superlatives([{"name": m["name"], "reading": m["reading"]} for m in members])
+    rate_limit(request)
+    langs = [m["reading"].get("language", "English") for m in members]
+    out = llm.make_superlatives([{"name": m["name"], "reading": m["reading"]} for m in members],
+                                language=max(set(langs), key=langs.count))
     with db.conn() as c:
         c.execute("UPDATE rooms SET superlatives=? WHERE code=?", (json.dumps(out), code))
     return out

@@ -63,3 +63,16 @@ def test_room_flow_game_and_validation():
 def test_unknown_room():
     assert c.get("/api/rooms/ZZZZ").status_code == 404
     assert c.post("/api/readings", data={"name": "a", "text": SONGS, "room": "ZZZZ"}).status_code == 404
+
+
+def test_rate_limit(monkeypatch):
+    from devana import main
+    monkeypatch.setattr(main.config, "MOCK", False)
+    monkeypatch.setattr(main, "RATE_LIMIT", (2, 3600))
+    main._calls.clear()
+    req = type("R", (), {"client": type("C", (), {"host": "1.2.3.4"})()})()
+    main.rate_limit(req); main.rate_limit(req)
+    import pytest
+    with pytest.raises(main.HTTPException) as e:
+        main.rate_limit(req)
+    assert e.value.status_code == 429
