@@ -76,7 +76,6 @@ async def create_reading(request: Request, name: str = Form(..., max_length=40),
     name = name.strip() or "Anonymous"
     if language not in llm.LANGUAGES:
         language = "English"
-    rate_limit(request)
     room = room.strip().upper() or None
     if room and not _room_exists(room):
         raise HTTPException(404, "Room not found")
@@ -87,6 +86,7 @@ async def create_reading(request: Request, name: str = Form(..., max_length=40),
             raise HTTPException(413, "Screenshot too large (max 6 MB)")
         if not (image.content_type or "").startswith("image/"):
             raise HTTPException(415, "Upload an image")
+        rate_limit(request)
         tracks, source = llm.tracks_from_image(data, image.content_type), "screenshot"
     elif spotify_url.strip():
         try:
@@ -102,6 +102,8 @@ async def create_reading(request: Request, name: str = Form(..., max_length=40),
         tracks, source = parse_tracks(text, config.MAX_TRACKS), "paste"
     if len(tracks) < 3:
         raise HTTPException(422, "Need at least 3 songs to read your vibe.")
+    if source != "screenshot":  # screenshots were already counted above
+        rate_limit(request)
     reading = llm.make_reading(tracks, seed=name + str(time.time()), language=language,
                                answers=[q1, q2, q3])
     reading["language"] = language
@@ -183,6 +185,8 @@ def spotify_playlists(request: Request):
 
 @app.get("/api/spotify/playlists/{pid}")
 def spotify_playlist(pid: str, request: Request):
+    if not pid.isalnum():
+        raise HTTPException(422, "Bad playlist id")
     try:
         tracks = spotify.my_playlist_tracks(request.cookies.get("devana_sp"), pid, config.MAX_TRACKS)
     except spotify.SpotifyUnavailable as e:
