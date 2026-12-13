@@ -183,7 +183,7 @@ async function room(code) {
   html(`<p class="sub">Room code</p><div class="code">${esc(d.code)}</div>
   <p class="sub">Share the code or this page's link. <button class="ghost" id="refresh">Refresh</button></p>
   <h2>In the room (${d.members.length})</h2>
-  <div class="card">${d.members.map((m) => `<div>${m.id === mine ? "⭐ " : ""}<b>${esc(m.name)}</b>${m.id === mine ? ` · <a href="#/r/${m.id}" style="color:var(--acc)">${esc(m.headline)}</a>` : ""}</div>`).join("") || "<span class='sub'>Nobody yet.</span>"}</div>
+  <div class="card" id="members">${membersHtml(d.members, mine)}</div>
   ${mine ? "" : `<h2>Add yourself</h2>${inputForm(code)}`}
   <h2>Party mode</h2>
   <div class="card row">
@@ -207,6 +207,18 @@ async function room(code) {
     cgo.disabled = false;
   };
   document.getElementById("refresh").onclick = () => room(code);
+  // Live member list while people join; only that card is redrawn, so a half-filled form isn't lost.
+  clearInterval(poller);
+  let known = d.members.length;
+  poller = setInterval(async () => {
+    if (!location.hash.toUpperCase().startsWith("#/ROOM/" + code)) return clearInterval(poller);
+    const n = await api("/api/rooms/" + code).catch(() => null);
+    if (!n || n.members.length === known) return;
+    known = n.members.length;
+    const el = document.getElementById("members");
+    if (el) el.innerHTML = membersHtml(n.members, me(code));
+    if (known >= 2 && document.getElementById("sup")) document.getElementById("sup").disabled = false;
+  }, 5000);
   if (!mine) wireForm(code, (r) => { localStorage.setItem("devana:me:" + code, r.id); room(code); });
   document.getElementById("sup").onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = "Deliberating…";
@@ -216,6 +228,8 @@ async function room(code) {
   };
 }
 
+const membersHtml = (ms, mine) => ms.map((m) => `<div>${m.id === mine ? "⭐ " : ""}<b>${esc(m.name)}</b>${m.id === mine ? ` · <a href="#/r/${m.id}" style="color:var(--acc)">${esc(m.headline)}</a>` : ""}</div>`).join("") || "<span class='sub'>Nobody yet.</span>";
+let poller = null;
 const supHtml = (s) => `<div class="card"><p><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a) => `<div class="card"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}</div>`;
 
 async function gameView(code) {
