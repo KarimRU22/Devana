@@ -45,6 +45,12 @@ def rate_limit(request: Request):
     _calls[ip].append(now)
 
 
+@app.exception_handler(llm.AIError)
+async def ai_error(request: Request, exc: llm.AIError):
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=502, content={"detail": "The AI is having a moment. Try again in a few seconds."})
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")

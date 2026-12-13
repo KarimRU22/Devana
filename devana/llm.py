@@ -55,7 +55,22 @@ def _client():
     return OpenAI(api_key=config.OPENAI_API_KEY)
 
 
+class AIError(Exception):
+    pass
+
+
 def _chat_json(system: str, user, max_tokens=1400) -> dict:
+    """One retry on API errors or broken JSON, then a clean AIError the API turns into a friendly 502."""
+    last = None
+    for _ in range(2):
+        try:
+            return _chat_json_once(system, user, max_tokens)
+        except Exception as e:  # network, rate limit, invalid JSON, truncated output
+            last = e
+    raise AIError(str(last))
+
+
+def _chat_json_once(system: str, user, max_tokens) -> dict:
     resp = _client().chat.completions.create(
         model=config.OPENAI_MODEL,
         response_format={"type": "json_object"},

@@ -111,3 +111,15 @@ def test_optional_questions_flag():
     r = c.post("/api/readings", data={"name": "Q", "text": SONGS, "q1": "In the gym"}).json()
     assert r["reading"]["used_questions"] is True
     assert make("NoQ")["reading"]["used_questions"] is False
+
+
+def test_ai_failure_is_friendly(monkeypatch):
+    from devana import llm, main
+    monkeypatch.setattr(main.config, "MOCK", False)
+    monkeypatch.setattr(llm.config, "MOCK", False)
+    def boom(*a, **k):
+        raise RuntimeError("network down")
+    monkeypatch.setattr(llm, "_chat_json_once", boom)
+    main._calls.clear()
+    r = c.post("/api/readings", data={"name": "E", "text": SONGS})
+    assert r.status_code == 502 and "moment" in r.json()["detail"]
