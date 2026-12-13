@@ -92,7 +92,7 @@ function home() {
 }
 
 function traitBars(traits) {
-  return Object.entries(traits).map(([k, v]) => `<div class="trait"><b>${esc(k)}</b> <small>${v.score}/100 · ${esc(v.why)}</small>
+  return Object.entries(traits).map(([k, v]) => `<div class="trait"><b>${esc(k)}</b> <small>${v.score}/100 · <span dir="auto">${esc(v.why)}</span></small>
     <div class="bar"><i style="width:${Number(v.score) || 0}%"></i></div></div>`).join("");
 }
 

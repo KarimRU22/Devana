@@ -8,7 +8,7 @@ What makes it more than a prompt wrapper: **it measures whether it works.** Horo
 to everyone (the [Barnum effect](https://en.wikipedia.org/wiki/Barnum_effect)), so Devana runs blind tests and
 compares against chance instead of trusting star ratings.
 
-![A reading](docs/reading.jpg)
+<img src="docs/reading.jpg" width="62%"> <img src="docs/mobile-arabic.png" width="22%">
 
 ## Features
 
