@@ -96,8 +96,27 @@ What this means (write it like this in interviews):
 - Blind test never uses a reading with the same name as the decoy (it could be you).
 - One automatic retry on OpenAI errors, then a friendly message instead of a crash.
 - Arabic text renders right-to-left; no-cache headers so friends always get the latest UI.
+- **Anti-cheat / privacy hardening** (found while testing):
+  - Game cards and blind-test options use opaque HMAC tokens, so a card's ID no longer equals the player's ID.
+  - Song and artist names are redacted from all reading text in the blind test and game. Predictions like
+    "humming 'Video Games'" gave the answer away.
+  - Rooms show public member tokens. The private reading ID (which can open and delete a reading) and other people's
+    headlines (which appear on game cards) are never sent to other players.
+  - The rate limit only counts real AI calls.
+- Room leaderboard: best guessers and most recognisable readings.
 - Dockerfile and a GitHub Actions workflow that runs the tests on every push (mock mode, no key needed).
 - XSS-safe rendering (all model output is HTML-escaped), upload size/type checks.
+
+## Bugs found and fixed during testing
+| Bug | Fix |
+|---|---|
+| The model sometimes ignored the chosen language (English reading when Egyptian Arabic was picked) | Language instruction repeated in the user message; verified in the browser |
+| Superlatives said "his/her", guessing gender from names | Prompt rule: names or "they" only |
+| Readings leaned on song-title puns ("channel your inner 'Not Strong Enough'") | Prompt rule: describe behaviour from the *pattern* of taste |
+| Screenshot OCR misspelled names | High-detail vision plus an editable review step |
+| Browsers kept an old `app.js` | No-cache headers |
+| Clipboard didn't work on plain-http LAN | Fallback copy method |
+| Eval redaction was case-sensitive, so results were inflated | Fixed; numbers above are post-fix |
 
 ## Tests
 `.venv/bin/pytest -q`: 17 tests cover parsing, grounding, sanitizing, TIPI scoring, stats, the full room/game/
