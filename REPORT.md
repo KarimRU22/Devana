@@ -127,5 +127,5 @@ in plain text.
 ## Suggested CV line (fill in real numbers after a game night)
 > **Devana**: LLM-powered music-personality game (FastAPI, OpenAI, SQLite, vanilla JS). Designed a validation
 > layer against the Barnum effect: blind self-identification test, peer-guessing game and TIPI comparison,
-> with binomial significance tests; automated LLM-judge eval showed readings identify their source playlist at
-> X% vs 17% chance. Built a hallucination guard that removes song citations not in the input.
+> with binomial significance tests; automated LLM-judge eval showed readings identify their source playlist ~50% of the time
+> vs 8% chance (12 playlists, song names redacted). Built a hallucination guard that removes song citations not in the input.

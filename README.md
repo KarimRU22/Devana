@@ -16,7 +16,9 @@ compares against chance instead of trusting star ratings.
 |---|---|
 | **4 ways to add music** | paste a list (any format), screenshots (AI reads them, you fix typos), Spotify link, or a built-in sample |
 | **Reading** | archetype, musical identity, scenario predictions with the songs behind them, green/red flag, Big Five guess with reasons, honest confidence + caveat |
-| **Group rooms** | 4-letter code, join from your phone, AI superlatives for the group, duo chemistry for any pair |
+| **Group rooms** | 4-letter code, join from your phone, live member list, AI superlatives, duo chemistry, leaderboard |
+| **Optional questions** | 3 quick questions add flavour; readings still have to cite songs |
+| **Privacy** | delete-my-data button; validation export is anonymous (no names or songs) |
 | **"Whose reading is this?"** | anonymous readings, everyone guesses, scored against chance |
 | **Blind self-identification test** | pick your own reading vs a stranger's with songs hidden |
 | **TIPI comparison** | 10-question validated personality test vs Devana's Big Five guess |
@@ -35,7 +37,9 @@ compares against chance instead of trusting star ratings.
 Configuration lives in `.env` (see `.env.example`). Without `OPENAI_API_KEY` it starts in mock mode.
 AI calls are rate-limited to 20 per device per hour to protect the key.
 
-Tests: `.venv/bin/pytest -q`
+Tests: `.venv/bin/pytest -q` (also run by GitHub Actions). Docker: `docker build -t devana . && docker run -p 8888:8888 --env-file .env devana`
+
+Evaluation: see [`eval/README.md`](eval/README.md). Latest result: readings identify their source playlist ~50% of the time vs 8% chance.
 
 ## How it works
 
