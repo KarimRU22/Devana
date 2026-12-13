@@ -40,18 +40,24 @@ def test_room_flow_game_and_validation():
     cp = c.get(f"/api/rooms/{code}/compat", params={"a": ids[0], "b": ids[1]}).json()
     assert 0 <= cp["score"] <= 100 and cp["a"] == "A"
     assert c.get(f"/api/rooms/{code}/compat", params={"a": ids[0], "b": ids[0]}).status_code == 422
-    game = c.get(f"/api/rooms/{code}/game").json()
-    assert "name" not in str(game["cards"])[:0] and len(game["cards"]) == 3
-    res = c.post(f"/api/rooms/{code}/guesses",
-                 json={"guesser_id": ids[0], "guesses": {ids[1]: ids[1], ids[2]: ids[1], ids[0]: ids[0]}}).json()
-    assert res == {"correct": 1, "total": 2, "results": {ids[1]: True, ids[2]: False}, "chance_per_guess": 0.5}
+    game = c.get(f"/api/rooms/{code}/game", params={"me": ids[0]}).json()
+    assert len(game["cards"]) == 2 and not any(x["card"] in ids for x in game["cards"])
+    assert ids[0] not in [p["id"] for p in game["players"]]
+    # cheat check: card tokens reveal nothing; resolve them the way only the server can
+    from devana.main import token
+    card_of = {token("card", code, i): i for i in ids}
+    cards = [x["card"] for x in game["cards"]]
+    right, wrong = cards[0], cards[1]
+    res = c.post(f"/api/rooms/{code}/guesses", json={"guesser_id": ids[0], "guesses": {
+        right: card_of[right], wrong: ids[0] if card_of[wrong] != ids[0] else ids[1], "junk": ids[1]}}).json()
+    assert res["correct"] == 1 and res["total"] == 2 and set(res["answers"]) == {right, wrong}
     assert c.post(f"/api/rooms/{code}/guesses", json={"guesser_id": "nope", "guesses": {}}).status_code == 403
 
     bt = c.get(f"/api/blind/{ids[0]}").json()
-    opts = [o["option_id"] for o in bt["options"]]
-    assert ids[0] in opts and len(set(opts)) == 2
-    other = [o for o in opts if o != ids[0]][0]
-    assert c.post(f"/api/blind/{ids[0]}", json={"picked_id": ids[0], "other_id": other}).json()["chose_own"]
+    assert all(o["option"] not in ids for o in bt["options"])
+    own_tok = token("opt", ids[0], ids[0])
+    assert c.post(f"/api/blind/{ids[0]}", json={"trial": bt["trial"], "picked": own_tok}).json()["chose_own"]
+    assert c.post(f"/api/blind/{ids[0]}", json={"trial": "x.y", "picked": own_tok}).status_code == 422
 
     t = c.post(f"/api/readings/{ids[0]}/tipi", json={"answers": [4] * 10}).json()
     assert t["self_report"]["openness"] == 50
@@ -98,7 +104,8 @@ def test_spotify_routes_without_login():
 def test_delete_and_export():
     rid = make("Temp")["id"]
     other = make("Other")["id"]
-    c.post(f"/api/blind/{rid}", json={"picked_id": rid, "other_id": other})
+    bt = c.get(f"/api/blind/{rid}").json()
+    c.post(f"/api/blind/{rid}", json={"trial": bt["trial"], "picked": bt["options"][0]["option"]})
     c.post(f"/api/readings/{rid}/tipi", json={"answers": [5] * 10})
     csv = c.get("/api/validation/export.csv").text
     assert csv.startswith("kind,") and rid in csv and "Temp" not in csv

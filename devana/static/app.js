@@ -146,7 +146,7 @@ async function blind(id) {
   ${d.options.map((o, i) => `<div class="card pick" data-i="${i}"><p class="sub">Option ${"AB"[i]}</p>${readingBody(o.reading, { evidence: false, traits: false })}</div>`).join("")}`);
   document.querySelectorAll(".pick").forEach((el) => el.onclick = async () => {
     const i = +el.dataset.i;
-    const res = await api("/api/blind/" + id, { method: "POST", json: { picked_id: d.options[i].option_id, other_id: d.options[1 - i].option_id } });
+    const res = await api("/api/blind/" + id, { method: "POST", json: { trial: d.trial, picked: d.options[i].option } });
     html(`<h1>${res.chose_own ? "You found yourself ✓" : "Plot twist ✗"}</h1>
       <p class="sub">${res.chose_own ? "Your music said something specific about you." : "That was someone else's reading. Either the reading was vague, or you contain multitudes."}</p>
       <p>Every answer feeds the <a href="#/stats" style="color:var(--acc)">validation page</a>, which checks whether Devana beats a coin flip.</p>
@@ -242,11 +242,11 @@ const supHtml = (s) => `<div class="card"><p dir="auto"><i>${esc(s.group_vibe)}<
 
 async function gameView(code) {
   const mine = me(code);
-  const d = await api(`/api/rooms/${code}/game`);
-  const cards = d.cards.filter((c) => c.card_id !== mine);
-  const others = d.players.filter((p) => p.id !== mine);
+  const d = await api(`/api/rooms/${code}/game?me=${encodeURIComponent(mine)}`);
+  const cards = d.cards;
+  const others = d.players;
   html(`<h1>Whose reading is this?</h1><p class="sub">Match each anonymous reading to a friend. Song names are hidden.</p>
-  ${cards.map((c) => `<div class="card"><select data-card="${c.card_id}"><option value="">Who is this?</option>${others.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
+  ${cards.map((c) => `<div class="card"><select data-card="${c.card}"><option value="">Who is this?</option>${others.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
      ${readingBody(c.reading, { evidence: false, traits: false })}</div>`).join("")}
   <button id="send">Lock in guesses</button> <span id="msg"></span>`);
   document.getElementById("send").onclick = async () => {
@@ -254,9 +254,8 @@ async function gameView(code) {
     document.querySelectorAll("select[data-card]").forEach((s) => { if (s.value) guesses[s.dataset.card] = s.value; });
     try {
       const r = await api(`/api/rooms/${code}/guesses`, { method: "POST", json: { guesser_id: mine, guesses } });
-      const name = Object.fromEntries(d.players.map((p) => [p.id, p.name]));
       html(`<h1>${r.correct}/${r.total} correct</h1><p class="sub">A random guess gets each one right ${Math.round(r.chance_per_guess * 100)}% of the time.</p>
-        <div class="card">${cards.map((c) => `<div>${r.results[c.card_id] ? "✓" : "✗"} <b>${esc(c.reading.headline)}</b> was ${esc(name[c.card_id])}</div>`).join("")}</div>
+        <div class="card">${cards.map((c) => `<div>${r.results[c.card] ? "✓" : "✗"} <b>${esc(c.reading.headline)}</b> was ${esc(r.answers[c.card] ?? "?")}</div>`).join("")}</div>
         <a class="btn" href="#/room/${code}">Back to the room</a>`);
     } catch (e) { const m = document.getElementById("msg"); m.className = "err"; m.textContent = e.message; }
   };

@@ -190,6 +190,13 @@ def spotify_playlist(pid: str, request: Request):
     return {"tracks": tracks, "text": "\n".join(f'{t["artist"]} - {t["title"]}' for t in tracks)}
 
 
+def token(*parts: str) -> str:
+    """Opaque id: the browser can't map a game card or blind-test option back to a person (no cheating via devtools)."""
+    import hashlib
+    import hmac
+    return hmac.new(db.secret(), "|".join(parts).encode(), hashlib.sha256).hexdigest()[:16]
+
+
 # ---------- Rooms (group mode) ----------
 
 @app.post("/api/rooms")
@@ -244,40 +251,47 @@ def compat(code: str, a: str, b: str, request: Request):
 
 
 @app.get("/api/rooms/{code}/game")
-def game(code: str):
-    """Anonymous readings for the 'whose reading is this?' game. Names are listed separately."""
-    members = db.room_readings(code.upper())
+def game(code: str, me: str = ""):
+    """Anonymous readings for the 'whose reading is this?' game. Cards carry opaque tokens, not reading ids."""
+    code = code.upper()
+    members = db.room_readings(code)
     if len(members) < 3:
         raise HTTPException(422, "The guessing game needs at least 3 people")
-    cards = [{"card_id": m["id"], "reading": {k: m["reading"].get(k) for k in
-                                              ("headline", "identity", "vibe_tags", "scenarios", "green_flag", "red_flag")}}
-             for m in members]
+    cards = [{"card": token("card", code, m["id"]), "reading": {k: m["reading"].get(k) for k in
+             ("headline", "identity", "vibe_tags", "scenarios", "green_flag", "red_flag")}}
+             for m in members if m["id"] != me]
+    for c in cards:  # song citations would give the answer away
+        c["reading"]["scenarios"] = [{"situation": x.get("situation"), "prediction": x.get("prediction")}
+                                     for x in c["reading"].get("scenarios") or []]
     random.shuffle(cards)
-    return {"cards": cards, "players": [{"id": m["id"], "name": m["name"]} for m in members]}
+    return {"cards": cards, "players": [{"id": m["id"], "name": m["name"]} for m in members if m["id"] != me]}
 
 
 class GuessIn(BaseModel):
     guesser_id: str
-    guesses: dict[str, str] = Field(description="card_id -> guessed player id")
+    guesses: dict[str, str] = Field(description="card token -> guessed player id")
 
 
 @app.post("/api/rooms/{code}/guesses")
 def submit_guesses(code: str, body: GuessIn):
     code = code.upper()
-    members = {m["id"] for m in db.room_readings(code)}
+    members = {m["id"]: m for m in db.room_readings(code)}
     if body.guesser_id not in members:
         raise HTTPException(403, "Only room members can guess")
+    by_card = {token("card", code, rid): rid for rid in members}
     n_options = len(members) - 1  # you know which card is yours
-    results = {}
+    results, answers = {}, {}
     with db.conn() as c:
         c.execute("DELETE FROM guesses WHERE room_code=? AND guesser_id=?", (code, body.guesser_id))
-        for target, guessed in body.guesses.items():
-            if target == body.guesser_id or target not in members or guessed not in members:
+        for card, guessed in body.guesses.items():
+            target = by_card.get(card)
+            if not target or target == body.guesser_id or guessed not in members:
                 continue
             c.execute("INSERT INTO guesses (room_code, guesser_id, target_id, guessed_id, n_options, created) "
                       "VALUES (?,?,?,?,?,?)", (code, body.guesser_id, target, guessed, n_options, time.time()))
-            results[target] = target == guessed
-    return {"correct": sum(results.values()), "total": len(results), "results": results,
+            results[card] = target == guessed
+            answers[card] = members[target]["name"]
+    return {"correct": sum(results.values()), "total": len(results), "results": results, "answers": answers,
             "chance_per_guess": round(1 / n_options, 3) if n_options else None}
 
 
@@ -307,22 +321,26 @@ def blind_test(rid: str):
         out["scenarios"] = [{"situation": s.get("situation"), "prediction": s.get("prediction")}
                             for s in out.get("scenarios") or []]
         return out
-    options = [{"option_id": own["id"], "reading": strip(own)}, {"option_id": decoy["id"], "reading": strip(decoy)}]
+    trial = f'{decoy["id"]}.{token("trial", rid, decoy["id"])}'
+    options = [{"option": token("opt", rid, own["id"]), "reading": strip(own)},
+               {"option": token("opt", rid, decoy["id"]), "reading": strip(decoy)}]
     random.shuffle(options)
-    return {"options": options}
+    return {"trial": trial, "options": options}
 
 
 class BlindIn(BaseModel):
-    picked_id: str
-    other_id: str
+    trial: str
+    picked: str
 
 
 @app.post("/api/blind/{rid}")
 def blind_answer(rid: str, body: BlindIn):
-    if not db.get_reading(rid) or rid not in (body.picked_id, body.other_id):
+    decoy, _, sig = body.trial.partition(".")
+    import hmac
+    if not db.get_reading(rid) or not hmac.compare_digest(sig, token("trial", rid, decoy)) \
+            or body.picked not in (token("opt", rid, rid), token("opt", rid, decoy)):
         raise HTTPException(422, "Invalid trial")
-    decoy = body.other_id if body.picked_id == rid else body.picked_id
-    chose_own = body.picked_id == rid
+    chose_own = body.picked == token("opt", rid, rid)
     with db.conn() as c:
         c.execute("INSERT INTO blind_trials (reading_id, decoy_id, chose_own, created) VALUES (?,?,?,?)",
                   (rid, decoy, int(chose_own), time.time()))

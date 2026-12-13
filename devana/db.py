@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS guesses (
   id INTEGER PRIMARY KEY AUTOINCREMENT, room_code TEXT, guesser_id TEXT, target_id TEXT,
   guessed_id TEXT, n_options INTEGER, created REAL);
 CREATE TABLE IF NOT EXISTS tipi (reading_id TEXT PRIMARY KEY, scores TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS ratings (reading_id TEXT PRIMARY KEY, stars INTEGER, created REAL);
 """
 
@@ -73,3 +74,15 @@ def other_readings(rid, limit=20):
         return [_row(r) for r in c.execute(
             "SELECT * FROM readings WHERE id<>? AND lower(name)<>(SELECT lower(name) FROM readings WHERE id=?) "
             "ORDER BY is_decoy, RANDOM() LIMIT ?", (rid, rid, limit))]
+
+
+def secret() -> bytes:
+    """Per-installation key for opaque tokens (kept in the DB so it survives restarts)."""
+    import secrets as _s
+    with conn() as c:
+        row = c.execute("SELECT v FROM meta WHERE k='secret'").fetchone()
+        if row:
+            return row[0].encode()
+        v = _s.token_hex(32)
+        c.execute("INSERT INTO meta VALUES ('secret', ?)", (v,))
+        return v.encode()
