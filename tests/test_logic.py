@@ -30,3 +30,14 @@ def test_stats():
     assert stats.binomial_p_greater(0, 0, 0.5) == 1.0
     assert abs(stats.pearson([1, 2, 3], [2, 4, 6]) - 1) < 1e-9
     assert stats.pearson([1, 1, 1], [1, 2, 3]) is None
+
+
+def test_redaction():
+    from devana.parsing import redact_reading
+    tracks = parse_tracks("Lana Del Rey - Video Games\nDrake, Future - Jumpman")
+    r = redact_reading({"headline": "Video games addict", "identity": "Big lana del rey energy and FUTURE vibes",
+                        "scenarios": [{"situation": "x", "prediction": "Hums Jumpman", "evidence": ["Jumpman"]}],
+                        "traits": {"openness": {"score": 5, "why": "Drake fan"}}}, tracks)
+    assert "Video" not in r["headline"] and "lana" not in r["identity"].lower() and "FUTURE" not in r["identity"]
+    assert r["scenarios"] == [{"situation": "x", "prediction": "Hums ▇▇▇"}]
+    assert r["traits"]["openness"]["why"] == "▇▇▇ fan"

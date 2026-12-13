@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config, db, llm, spotify, stats, tipi
-from .parsing import parse_tracks
+from .parsing import parse_tracks, redact_reading
 from .samples import SAMPLES
 
 app = FastAPI(title="Devana", description="Music-personality party game")
@@ -257,12 +257,10 @@ def game(code: str, me: str = ""):
     members = db.room_readings(code)
     if len(members) < 3:
         raise HTTPException(422, "The guessing game needs at least 3 people")
-    cards = [{"card": token("card", code, m["id"]), "reading": {k: m["reading"].get(k) for k in
-             ("headline", "identity", "vibe_tags", "scenarios", "green_flag", "red_flag")}}
+    keep = ("headline", "identity", "vibe_tags", "scenarios", "green_flag", "red_flag")
+    cards = [{"card": token("card", code, m["id"]),
+              "reading": redact_reading({k: m["reading"].get(k) for k in keep}, m["tracks"])}
              for m in members if m["id"] != me]
-    for c in cards:  # song citations would give the answer away
-        c["reading"]["scenarios"] = [{"situation": x.get("situation"), "prediction": x.get("prediction")}
-                                     for x in c["reading"].get("scenarios") or []]
     random.shuffle(cards)
     return {"cards": cards, "players": [{"id": m["id"], "name": m["name"]} for m in members if m["id"] != me]}
 
@@ -315,12 +313,9 @@ def blind_test(rid: str):
         raise HTTPException(404, "Reading not found")
     decoy = _decoy_for(rid)
     keys = ("headline", "identity", "vibe_tags", "traits", "scenarios")
-    # Song evidence is hidden: it would give the answer away.
+    # Song names are redacted everywhere (citations and free text): they would give the answer away.
     def strip(r):
-        out = {k: r["reading"].get(k) for k in keys}
-        out["scenarios"] = [{"situation": s.get("situation"), "prediction": s.get("prediction")}
-                            for s in out.get("scenarios") or []]
-        return out
+        return redact_reading({k: r["reading"].get(k) for k in keys}, r["tracks"])
     trial = f'{decoy["id"]}.{token("trial", rid, decoy["id"])}'
     options = [{"option": token("opt", rid, own["id"]), "reading": strip(own)},
                {"option": token("opt", rid, decoy["id"]), "reading": strip(decoy)}]

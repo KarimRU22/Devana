@@ -49,3 +49,27 @@ def parse_tracks(text: str, limit: int = 120):
 
 def track_label(t) -> str:
     return f'{t["title"]} — {t["artist"]}' if t.get("artist") else t["title"]
+
+
+def redact(text, tracks, mask="▇▇▇"):
+    """Hide song titles and artist names inside free text (blind test, guessing game, eval)."""
+    if not isinstance(text, str):
+        return text
+    names = sorted({x for t in tracks for x in (t.get("title", ""), *t.get("artist", "").split(", ")) if len(x) > 3},
+                   key=len, reverse=True)
+    for n in names:
+        text = re.sub(re.escape(n), mask, text, flags=re.I)
+    return text
+
+
+def redact_reading(reading: dict, tracks, keys=("headline", "identity", "green_flag", "red_flag")) -> dict:
+    out = dict(reading)
+    for k in keys:
+        if k in out:
+            out[k] = redact(out[k], tracks)
+    out["vibe_tags"] = [redact(t, tracks) for t in out.get("vibe_tags") or []]
+    out["scenarios"] = [{"situation": s.get("situation"), "prediction": redact(s.get("prediction"), tracks)}
+                        for s in out.get("scenarios") or []]
+    if isinstance(out.get("traits"), dict):
+        out["traits"] = {k: {**v, "why": redact(v.get("why", ""), tracks)} for k, v in out["traits"].items()}
+    return out
