@@ -231,6 +231,7 @@ async function room(code) {
     const n = await api("/api/rooms/" + code).catch(() => null);
     if (!n || n.members.length === known) return;
     known = n.members.length;
+    if (me(code)) return room(code); // already joined: no form to lose, redraw everything (game button, counts)
     const el = document.getElementById("members");
     if (el) el.innerHTML = membersHtml(n.members, me(code));
     if (known >= 2 && document.getElementById("sup")) document.getElementById("sup").disabled = false;
