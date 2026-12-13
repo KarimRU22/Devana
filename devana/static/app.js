@@ -94,14 +94,14 @@ function traitBars(traits) {
 }
 
 function readingBody(r, opts = {}) {
-  return `<h1>${esc(r.headline)}</h1>
-  <p>${esc(r.identity)}</p>
+  return `<h1 dir="auto">${esc(r.headline)}</h1>
+  <p dir="auto">${esc(r.identity)}</p>
   <div class="tags">${(r.vibe_tags || []).map((t) => `<span>${esc(t)}</span>`).join("")}</div>
   <h2>How you'd react</h2>
-  ${(r.scenarios || []).map((s) => `<div class="card scn"><h3>${esc(s.situation)}</h3><div>${esc(s.prediction)}</div>
+  ${(r.scenarios || []).map((s) => `<div class="card scn"><h3>${esc(s.situation)}</h3><div dir="auto">${esc(s.prediction)}</div>
      ${opts.evidence !== false ? (s.evidence || []).map((e) => `<span class="chip">♪ ${esc(e)}</span>`).join("") : ""}</div>`).join("")}
-  ${r.green_flag ? `<div class="flags"><div class="card"><b class="ok">Green flag</b><br>${esc(r.green_flag)}</div>
-     <div class="card"><b class="err">Red flag</b><br>${esc(r.red_flag)}</div></div>` : ""}
+  ${r.green_flag ? `<div class="flags"><div class="card"><b class="ok">Green flag</b><br><span dir="auto">${esc(r.green_flag)}</span></div>
+     <div class="card"><b class="err">Red flag</b><br><span dir="auto">${esc(r.red_flag)}</span></div></div>` : ""}
   ${opts.traits !== false && r.traits ? `<h2>Big Five guess</h2><div class="card">${traitBars(r.traits)}</div>` : ""}`;
 }
 
@@ -235,7 +235,7 @@ async function room(code) {
 
 const membersHtml = (ms, mine) => ms.map((m) => `<div>${m.id === mine ? "⭐ " : ""}<b>${esc(m.name)}</b>${m.id === mine ? ` · <a href="#/r/${m.id}" style="color:var(--acc)">${esc(m.headline)}</a>` : ""}</div>`).join("") || "<span class='sub'>Nobody yet.</span>";
 let poller = null;
-const supHtml = (s) => `<div class="card"><p><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a) => `<div class="card"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}</div>`;
+const supHtml = (s) => `<div class="card"><p dir="auto"><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a) => `<div class="card"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}</div>`;
 
 async function gameView(code) {
   const mine = me(code);
