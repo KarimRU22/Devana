@@ -20,6 +20,15 @@ STATIC = config.ROOT / "devana" / "static"
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 db.init()
 
+
+@app.middleware("http")
+async def no_stale_frontend(request: Request, call_next):
+    """Browsers revalidate the UI files, so friends never run an old app.js after an update."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
 MAX_IMAGE = 6 * 1024 * 1024
 RATE_LIMIT = (20, 3600)  # AI calls per IP per hour: protects the owner's OpenAI key when friends use it
 _calls: dict[str, list[float]] = defaultdict(list)
