@@ -1,0 +1,233 @@
+// Devana front end: no framework, hash routes.
+const $app = document.getElementById("app");
+let INFO = {};
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const html = (s) => { $app.innerHTML = s; };
+const me = (code) => localStorage.getItem("devana:me:" + code);
+
+async function api(path, opts = {}) {
+  if (opts.json) { opts.body = JSON.stringify(opts.json); opts.headers = { "Content-Type": "application/json" }; delete opts.json; }
+  const r = await fetch(path, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Something went wrong");
+  return d;
+}
+
+// ---------- input form (solo + room) ----------
+function inputForm(room) {
+  return `
+  <div class="card">
+    <label>Your name</label><input id="name" maxlength="40" placeholder="e.g. Karim">
+    <div class="tabs">
+      <button data-t="paste" class="on">Paste songs</button><button data-t="image">Screenshot</button>
+      <button data-t="spotify">Spotify link</button><button data-t="sample">Try a sample</button>
+    </div>
+    <div data-p="paste"><textarea id="text" placeholder="One song per line, any format:\nPhoebe Bridgers - Motion Sickness\nSkinny Love by Bon Iver\n..."></textarea></div>
+    <div data-p="image" hidden><label>Screenshot of a playlist (Spotify, Apple Music, YouTube Music…)</label><input type="file" id="image" accept="image/*"></div>
+    <div data-p="spotify" hidden><label>Public playlist link</label><input id="spotify" placeholder="https://open.spotify.com/playlist/...">
+      <p class="sub">Spotify's 2026 developer rules block many playlists. If it fails, paste or screenshot instead.</p></div>
+    <div data-p="sample" hidden><select id="sample">${(INFO.samples || []).map((s) => `<option>${esc(s)}</option>`).join("")}</select></div>
+    <p><button id="go">${room ? "Join with my music" : "Read my vibe"}</button> <span id="msg"></span></p>
+  </div>`;
+}
+
+function wireForm(room, onDone) {
+  let tab = "paste";
+  document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+    tab = b.dataset.t;
+    document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll("[data-p]").forEach((p) => p.hidden = p.dataset.p !== tab);
+  });
+  document.getElementById("go").onclick = async (e) => {
+    const fd = new FormData();
+    fd.append("name", document.getElementById("name").value.trim() || "Anonymous");
+    if (room) fd.append("room", room);
+    if (tab === "paste") fd.append("text", document.getElementById("text").value);
+    if (tab === "image") { const f = document.getElementById("image").files[0]; if (f) fd.append("image", f); }
+    if (tab === "spotify") fd.append("spotify_url", document.getElementById("spotify").value);
+    if (tab === "sample") fd.append("sample", document.getElementById("sample").value);
+    const msg = document.getElementById("msg");
+    e.target.disabled = true; msg.className = ""; msg.textContent = "Listening to your playlist…";
+    try { onDone(await api("/api/readings", { method: "POST", body: fd })); }
+    catch (err) { msg.className = "err"; msg.textContent = err.message; e.target.disabled = false; }
+  };
+}
+
+// ---------- views ----------
+function home() {
+  html(`<h1>What does your playlist say about you?</h1>
+  <p class="sub">Drop in your songs and Devana predicts how you'd act when the aux gets stolen, at 2am after a breakup, or when the zombies arrive. It's a game, not a diagnosis.</p>
+  ${inputForm()}
+  <p class="sub">With friends? <a href="#/room" style="color:var(--acc)">Start a group room</a> for superlatives and the "whose reading is this?" game.</p>`);
+  wireForm(null, (d) => location.hash = "#/r/" + d.id);
+}
+
+function traitBars(traits) {
+  return Object.entries(traits).map(([k, v]) => `<div class="trait"><b>${esc(k)}</b> <small>${v.score}/100 · ${esc(v.why)}</small>
+    <div class="bar"><i style="width:${Number(v.score) || 0}%"></i></div></div>`).join("");
+}
+
+function readingBody(r, opts = {}) {
+  return `<h1>${esc(r.headline)}</h1>
+  <p>${esc(r.identity)}</p>
+  <div class="tags">${(r.vibe_tags || []).map((t) => `<span>${esc(t)}</span>`).join("")}</div>
+  <h2>How you'd react</h2>
+  ${(r.scenarios || []).map((s) => `<div class="card scn"><h3>${esc(s.situation)}</h3><div>${esc(s.prediction)}</div>
+     ${opts.evidence !== false ? (s.evidence || []).map((e) => `<span class="chip">♪ ${esc(e)}</span>`).join("") : ""}</div>`).join("")}
+  ${r.green_flag ? `<div class="flags"><div class="card"><b class="ok">Green flag</b><br>${esc(r.green_flag)}</div>
+     <div class="card"><b class="err">Red flag</b><br>${esc(r.red_flag)}</div></div>` : ""}
+  ${opts.traits !== false && r.traits ? `<h2>Big Five guess</h2><div class="card">${traitBars(r.traits)}</div>` : ""}`;
+}
+
+async function reading(id) {
+  const d = await api("/api/readings/" + id);
+  const r = d.reading;
+  html(`<p class="sub">${esc(d.name)}'s reading · ${d.tracks.length} songs · via ${esc(d.source)}</p>
+  ${readingBody(r)}
+  <p class="caveat">Confidence: <b>${esc(r.confidence)}</b>. ${esc(r.caveat)}
+   ${r.grounding?.dropped ? ` Devana removed ${r.grounding.dropped} song citation(s) that weren't in your list.` : ""}</p>
+  <h2>Was it right?</h2>
+  <div class="card"><div class="row" id="stars">${[1, 2, 3, 4, 5].map((n) => `<button class="ghost" data-s="${n}">${"★".repeat(n)}</button>`).join("")}</div></div>
+  <div class="card"><b>Prove it isn't a horoscope.</b> <span class="sub">Vague readings fit everyone. Can you pick your own reading out of two when the songs are hidden?</span>
+   <p><a class="btn" href="#/blind/${id}">Take the blind test</a> <a class="btn ghost" href="#/tipi/${id}">Compare with a real personality quiz</a></p></div>
+  <p><button class="ghost" id="copy">Copy link to this reading</button></p>`);
+  document.querySelectorAll("#stars button").forEach((b) => b.onclick = async () => {
+    await api(`/api/readings/${id}/rating`, { method: "POST", json: { stars: +b.dataset.s } });
+    document.getElementById("stars").innerHTML = `<span class="ok">Thanks! Ratings alone can't prove accuracy, which is why the blind test exists.</span>`;
+  });
+  document.getElementById("copy").onclick = (e) => { navigator.clipboard.writeText(location.href); e.target.textContent = "Copied!"; };
+}
+
+async function blind(id) {
+  const d = await api("/api/blind/" + id);
+  html(`<h1>Which one is you?</h1><p class="sub">One reading came from your playlist, the other from someone else's. Song names are hidden. Tap yours.</p>
+  ${d.options.map((o, i) => `<div class="card pick" data-i="${i}"><p class="sub">Option ${"AB"[i]}</p>${readingBody(o.reading, { evidence: false, traits: false })}</div>`).join("")}`);
+  document.querySelectorAll(".pick").forEach((el) => el.onclick = async () => {
+    const i = +el.dataset.i;
+    const res = await api("/api/blind/" + id, { method: "POST", json: { picked_id: d.options[i].option_id, other_id: d.options[1 - i].option_id } });
+    html(`<h1>${res.chose_own ? "You found yourself ✓" : "Plot twist ✗"}</h1>
+      <p class="sub">${res.chose_own ? "Your music said something specific about you." : "That was someone else's reading. Either the reading was vague, or you contain multitudes."}</p>
+      <p>Every answer feeds the <a href="#/stats" style="color:var(--acc)">validation page</a>, which checks whether Devana beats a coin flip.</p>
+      <a class="btn" href="#/r/${id}">Back to my reading</a>`);
+  });
+}
+
+async function tipiView(id) {
+  const answers = Array(10).fill(0);
+  html(`<h1>Quick personality check</h1><p class="sub">The Ten-Item Personality Inventory (Gosling et al., 2003). "I see myself as…" 1 = disagree strongly, 7 = agree strongly.</p>
+  ${INFO.tipi_items.map((q, i) => `<div class="card"><b>${i + 1}. ${esc(q)}</b><div class="scale" data-q="${i}">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button data-v="${n}">${n}</button>`).join("")}</div></div>`).join("")}
+  <button id="send">Compare with my reading</button> <span id="msg"></span><div id="out"></div>`);
+  document.querySelectorAll(".scale").forEach((s) => s.querySelectorAll("button").forEach((b) => b.onclick = () => {
+    answers[+s.dataset.q] = +b.dataset.v;
+    s.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  }));
+  document.getElementById("send").onclick = async () => {
+    const msg = document.getElementById("msg");
+    if (answers.includes(0)) { msg.className = "err"; msg.textContent = "Answer all 10 first."; return; }
+    try {
+      const r = await api(`/api/readings/${id}/tipi`, { method: "POST", json: { answers } });
+      document.getElementById("out").innerHTML = `<div class="card"><table><tr><th>Trait</th><th>Devana guessed</th><th>You said</th></tr>
+        ${Object.keys(r.self_report).map((k) => `<tr><td style="text-transform:capitalize">${k}</td><td>${r.predicted[k]}</td><td>${r.self_report[k]}</td></tr>`).join("")}</table>
+        <p>Average gap: <b>${r.mean_abs_diff}</b> points out of 100.</p></div>`;
+      msg.textContent = "";
+    } catch (e) { msg.className = "err"; msg.textContent = e.message; }
+  };
+}
+
+function roomStart() {
+  html(`<h1>Group room</h1><p class="sub">Everyone joins on their own phone with the same code. Then hand out superlatives and play "whose reading is this?"</p>
+  <div class="card"><button id="new">Create a room</button></div>
+  <div class="card"><label>Have a code?</label><div class="row"><input id="code" maxlength="4" placeholder="ABCD" style="text-transform:uppercase"><button id="join" style="flex:0">Join</button></div></div>`);
+  document.getElementById("new").onclick = async () => location.hash = "#/room/" + (await api("/api/rooms", { method: "POST" })).code;
+  document.getElementById("join").onclick = () => location.hash = "#/room/" + document.getElementById("code").value.trim().toUpperCase();
+}
+
+async function room(code) {
+  const d = await api("/api/rooms/" + code);
+  const mine = me(code);
+  const sup = d.superlatives;
+  html(`<p class="sub">Room code</p><div class="code">${esc(d.code)}</div>
+  <p class="sub">Share the code or this page's link. <button class="ghost" id="refresh">Refresh</button></p>
+  <h2>In the room (${d.members.length})</h2>
+  <div class="card">${d.members.map((m) => `<div>${m.id === mine ? "⭐ " : ""}<b>${esc(m.name)}</b>${m.id === mine ? ` · <a href="#/r/${m.id}" style="color:var(--acc)">${esc(m.headline)}</a>` : ""}</div>`).join("") || "<span class='sub'>Nobody yet.</span>"}</div>
+  ${mine ? "" : `<h2>Add yourself</h2>${inputForm(code)}`}
+  <h2>Party mode</h2>
+  <div class="card row">
+    <button id="sup" ${d.members.length < 2 ? "disabled" : ""}>${sup ? "Re-roll" : "Hand out"} superlatives</button>
+    <a class="btn ${d.members.length < 3 || !mine ? "ghost" : ""}" href="${d.members.length >= 3 && mine ? `#/game/${code}` : "javascript:void 0"}">Whose reading is this?${d.members.length < 3 ? " (3+ people)" : !mine ? " (join first)" : ""}</a>
+  </div>
+  <div id="supout">${sup ? supHtml(sup) : ""}</div>`);
+  document.getElementById("refresh").onclick = () => room(code);
+  if (!mine) wireForm(code, (r) => { localStorage.setItem("devana:me:" + code, r.id); room(code); });
+  document.getElementById("sup").onclick = async (e) => {
+    e.target.disabled = true; e.target.textContent = "Deliberating…";
+    try { document.getElementById("supout").innerHTML = supHtml(await api(`/api/rooms/${code}/superlatives`, { method: "POST" })); }
+    catch (err) { document.getElementById("supout").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+    e.target.disabled = false; e.target.textContent = "Re-roll superlatives";
+  };
+}
+
+const supHtml = (s) => `<div class="card"><p><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a) => `<div class="card"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}</div>`;
+
+async function gameView(code) {
+  const mine = me(code);
+  const d = await api(`/api/rooms/${code}/game`);
+  const cards = d.cards.filter((c) => c.card_id !== mine);
+  const others = d.players.filter((p) => p.id !== mine);
+  html(`<h1>Whose reading is this?</h1><p class="sub">Match each anonymous reading to a friend. Song names are hidden.</p>
+  ${cards.map((c) => `<div class="card"><select data-card="${c.card_id}"><option value="">Who is this?</option>${others.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
+     ${readingBody(c.reading, { evidence: false, traits: false })}</div>`).join("")}
+  <button id="send">Lock in guesses</button> <span id="msg"></span>`);
+  document.getElementById("send").onclick = async () => {
+    const guesses = {};
+    document.querySelectorAll("select[data-card]").forEach((s) => { if (s.value) guesses[s.dataset.card] = s.value; });
+    try {
+      const r = await api(`/api/rooms/${code}/guesses`, { method: "POST", json: { guesser_id: mine, guesses } });
+      const name = Object.fromEntries(d.players.map((p) => [p.id, p.name]));
+      html(`<h1>${r.correct}/${r.total} correct</h1><p class="sub">A random guess gets each one right ${Math.round(r.chance_per_guess * 100)}% of the time.</p>
+        <div class="card">${cards.map((c) => `<div>${r.results[c.card_id] ? "✓" : "✗"} <b>${esc(c.reading.headline)}</b> was ${esc(name[c.card_id])}</div>`).join("")}</div>
+        <a class="btn" href="#/room/${code}">Back to the room</a>`);
+    } catch (e) { const m = document.getElementById("msg"); m.className = "err"; m.textContent = e.message; }
+  };
+}
+
+async function statsView() {
+  const v = await api("/api/validation");
+  const pct = (x) => x == null ? "–" : Math.round(x * 100) + "%";
+  const verdict = (b) => b.p_value == null ? "No data yet." : b.p_value < 0.05 ? `<span class="ok">Better than chance (p = ${b.p_value}).</span>` : `<span class="sub">Not distinguishable from chance yet (p = ${b.p_value}).</span>`;
+  html(`<h1>Does it actually work?</h1>
+  <p class="sub">Horoscopes feel accurate to everyone (the Barnum effect), so star ratings prove nothing. These tests check whether readings carry real information about the specific person.</p>
+  <div class="card"><h2>Blind self-identification</h2><div class="big">${pct(v.blind_test.accuracy)}</div>
+    <p>${v.blind_test.chose_own}/${v.blind_test.trials} people picked their own reading over a stranger's. Chance: 50%. ${verdict(v.blind_test)}</p></div>
+  <div class="card"><h2>Friends guessing game</h2><div class="big">${pct(v.guess_game.accuracy)}</div>
+    <p>${v.guess_game.correct}/${v.guess_game.guesses} guesses correct. Chance: ${pct(v.guess_game.chance)}. ${verdict(v.guess_game)}</p></div>
+  <div class="card"><h2>Big Five vs. self-report (TIPI)</h2><p>${v.tipi.participants} participants. Pearson r per trait (needs 3+):</p>
+    <table>${Object.entries(v.tipi.pearson_r).map(([k, r]) => `<tr><td style="text-transform:capitalize">${k}</td><td>${r ?? "–"}</td></tr>`).join("")}</table>
+    <p class="sub">Published research finds music–personality correlations of roughly 0.1–0.3, so small values are normal.</p></div>
+  <div class="card"><h2>Hallucination guard</h2><p>${v.grounding.citations_dropped} of ${v.grounding.citations_kept + v.grounding.citations_dropped} song citations were invented by the model and removed (${pct(v.grounding.hallucination_rate)}).</p></div>
+  <div class="card"><h2>Star ratings (the Barnum trap)</h2><p>${v.ratings.count} ratings, average ${v.ratings.average_stars ?? "–"} ★. Compare with the blind test above.</p></div>`);
+}
+
+// ---------- router ----------
+async function route() {
+  const [, view, arg] = location.hash.split("/");
+  try {
+    if (view === "r") await reading(arg);
+    else if (view === "blind") await blind(arg);
+    else if (view === "tipi") await tipiView(arg);
+    else if (view === "room" && arg) await room(arg.toUpperCase());
+    else if (view === "room") roomStart();
+    else if (view === "game") await gameView(arg.toUpperCase());
+    else if (view === "stats") await statsView();
+    else home();
+  } catch (e) { html(`<h1>Hmm.</h1><p class="err">${esc(e.message)}</p><a class="btn" href="#/">Home</a>`); }
+  window.scrollTo(0, 0);
+}
+
+(async () => {
+  INFO = await api("/api/info").catch(() => ({}));
+  document.getElementById("mode").textContent = INFO.mock ? "Mock mode: no AI calls, readings are fake." : `Powered by ${INFO.model} · for fun, not psychology`;
+  window.addEventListener("hashchange", route);
+  route();
+})();
