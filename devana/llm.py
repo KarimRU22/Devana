@@ -151,6 +151,8 @@ def make_reading(tracks, seed: str = "", language: str = "English", answers=None
         songs = "\n".join(f"- {track_label(t)}" for t in tracks)
         user = (f"Songs ({len(tracks)}):\n{songs}\n\nWrite predictions for exactly these situations:\n"
                 + "\n".join(f"- {s}" for s in scenarios))
+        if language != "English":
+            user += f"\n\nIMPORTANT: write every text value (headline, identity, tags, predictions, flags, caveat) in {language}."
         extra = [(q, a.strip()[:200]) for q, a in zip(QUESTIONS, answers or []) if a and a.strip()]
         if extra:
             user += ("\n\nThey also answered (use as extra flavour, still cite songs as evidence; "
