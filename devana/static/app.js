@@ -28,7 +28,8 @@ function inputForm(room) {
     <div data-p="image" hidden><label>Screenshot of a playlist (Spotify, Apple Music, YouTube Music…)</label><input type="file" id="image" accept="image/*" multiple>
       <p class="sub">Up to 5 screenshots. Devana reads the songs, then you can fix any typos before the reading.</p></div>
     <div data-p="spotify" hidden><label>Public playlist link</label><input id="spotify" placeholder="https://open.spotify.com/playlist/...">
-      <p class="sub">Spotify's 2026 developer rules block many playlists. If it fails, paste or screenshot instead.</p></div>
+      <p class="sub">Spotify's 2026 developer rules block many playlists. If it fails, paste or screenshot instead.</p>
+      <p><a class="btn ghost" href="/spotify/login" onclick="sessionStorage.setItem('devana:back', location.hash)">Or log in and pick one of your own playlists</a></p></div>
     <div data-p="sample" hidden><select id="sample">${(INFO.samples || []).map((s) => `<option>${esc(s)}</option>`).join("")}</select></div>
     <p><button id="go">${room ? "Join with my music" : "Read my vibe"}</button> <span id="msg"></span></p>
   </div>`;
@@ -41,6 +42,8 @@ function wireForm(room, onDone) {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
     document.querySelectorAll("[data-p]").forEach((p) => p.hidden = p.dataset.p !== tab);
   });
+  const pre = sessionStorage.getItem("devana:prefill");
+  if (pre) { document.getElementById("text").value = pre; sessionStorage.removeItem("devana:prefill"); }
   const switchTab = (t) => document.querySelector(`.tabs button[data-t="${t}"]`).click();
   document.getElementById("image").onchange = async (e) => {
     const files = [...e.target.files].slice(0, 5);
@@ -241,9 +244,24 @@ async function statsView() {
   <div class="card"><h2>Star ratings (the Barnum trap)</h2><p>${v.ratings.count} ratings, average ${v.ratings.average_stars ?? "–"} ★. Compare with the blind test above.</p></div>`);
 }
 
+async function spotifyView(query) {
+  if (query.includes("error")) { html(`<h1>Spotify login didn't work</h1><p class="sub">In Development Mode only up to 5 Spotify accounts that the app owner added can log in. Paste or screenshot instead.</p><a class="btn" href="#/">Back</a>`); return; }
+  const d = await api("/api/spotify/playlists");
+  const back = sessionStorage.getItem("devana:back") || "#/";
+  html(`<h1>Pick a playlist</h1><div id="msg"></div>${d.playlists.map((p) => `<div class="card pick" data-id="${esc(p.id)}">${esc(p.name)}</div>`).join("")}`);
+  document.querySelectorAll(".pick").forEach((el) => el.onclick = async () => {
+    try {
+      const t = await api("/api/spotify/playlists/" + el.dataset.id);
+      sessionStorage.setItem("devana:prefill", t.text);
+      location.hash = back;
+    } catch (e) { document.getElementById("msg").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  });
+}
+
 // ---------- router ----------
 async function route() {
-  const [, view, arg] = location.hash.split("/");
+  const [path, query = ""] = location.hash.split("?");
+  const [, view, arg] = path.split("/");
   try {
     if (view === "r") await reading(arg);
     else if (view === "blind") await blind(arg);
@@ -252,6 +270,7 @@ async function route() {
     else if (view === "room") roomStart();
     else if (view === "game") await gameView(arg.toUpperCase());
     else if (view === "stats") await statsView();
+    else if (view === "spotify") await spotifyView(query);
     else home();
   } catch (e) { html(`<h1>Hmm.</h1><p class="err">${esc(e.message)}</p><a class="btn" href="#/">Home</a>`); }
   window.scrollTo(0, 0);

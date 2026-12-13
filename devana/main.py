@@ -7,7 +7,7 @@ from collections import defaultdict
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -117,6 +117,45 @@ def get_reading(rid: str):
     if not r:
         raise HTTPException(404, "Reading not found")
     return r
+
+
+# ---------- Spotify login (own playlists) ----------
+
+@app.get("/spotify/login")
+def spotify_login():
+    if not config.SPOTIFY_CLIENT_ID:
+        raise HTTPException(503, "Spotify is not configured")
+    return RedirectResponse(spotify.login_url())
+
+
+@app.get("/callback")
+def spotify_callback(code: str = "", state: str = "", error: str = ""):
+    if error or not code:
+        return RedirectResponse("/#/spotify?error=denied")
+    try:
+        sid = spotify.finish_login(code, state)
+    except spotify.SpotifyUnavailable:
+        return RedirectResponse("/#/spotify?error=failed")
+    resp = RedirectResponse("/#/spotify")
+    resp.set_cookie("devana_sp", sid, httponly=True, samesite="lax", max_age=3600)
+    return resp
+
+
+@app.get("/api/spotify/playlists")
+def spotify_playlists(request: Request):
+    try:
+        return {"playlists": spotify.my_playlists(request.cookies.get("devana_sp"))}
+    except spotify.SpotifyUnavailable as e:
+        raise HTTPException(401, str(e))
+
+
+@app.get("/api/spotify/playlists/{pid}")
+def spotify_playlist(pid: str, request: Request):
+    try:
+        tracks = spotify.my_playlist_tracks(request.cookies.get("devana_sp"), pid, config.MAX_TRACKS)
+    except spotify.SpotifyUnavailable as e:
+        raise HTTPException(422, str(e))
+    return {"tracks": tracks, "text": "\n".join(f'{t["artist"]} - {t["title"]}' for t in tracks)}
 
 
 # ---------- Rooms (group mode) ----------

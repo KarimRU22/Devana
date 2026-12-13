@@ -26,8 +26,8 @@ compares against chance instead of trusting star ratings.
 ## Run it
 
 ```bash
-./run.sh            # http://localhost:8000
-./run.sh --lan      # friends on the same Wi-Fi join at http://<your-ip>:8000
+./run.sh            # http://127.0.0.1:8888
+./run.sh --lan      # friends on the same Wi-Fi join at http://<your-ip>:8888
 ```
 
 Configuration lives in `.env` (see `.env.example`). Without `OPENAI_API_KEY` it starts in mock mode.

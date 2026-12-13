@@ -85,3 +85,11 @@ def test_extract_screenshots():
     r = c.post("/api/extract", files=[("images", ("a.png", b"x", "image/png")), ("images", ("b.png", b"y", "image/png"))])
     assert r.status_code == 200 and "Mock Artist - Screenshot Song" in r.json()["text"]
     assert c.post("/api/extract", files=[("images", ("a.txt", b"x", "text/plain"))]).status_code == 415
+
+
+def test_spotify_routes_without_login():
+    assert c.get("/api/spotify/playlists").status_code == 401
+    r = c.get("/spotify/login", follow_redirects=False)
+    assert r.status_code == 307 and "accounts.spotify.com/authorize" in r.headers["location"]
+    assert c.get("/callback?error=access_denied", follow_redirects=False).headers["location"].endswith("error=denied")
+    assert c.get("/callback?code=x&state=bogus", follow_redirects=False).headers["location"].endswith("error=failed")
