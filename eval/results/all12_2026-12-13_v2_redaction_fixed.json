@@ -1,0 +1,22 @@
+{
+  "model": "gpt-4o-mini",
+  "set": "all",
+  "playlists": 12,
+  "chance": 0.083,
+  "results": {
+    "baseline prompt": {
+      "correct": 7,
+      "total": 12,
+      "accuracy": 0.583,
+      "p_value_vs_chance": 1.5e-05,
+      "seconds": 112
+    },
+    "devana prompt (anti-Barnum)": {
+      "correct": 5,
+      "total": 12,
+      "accuracy": 0.417,
+      "p_value_vs_chance": 0.0019,
+      "seconds": 111
+    }
+  }
+}
