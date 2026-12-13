@@ -101,7 +101,7 @@ function readingBody(r, opts = {}) {
   <p dir="auto">${esc(r.identity)}</p>
   <div class="tags">${(r.vibe_tags || []).map((t) => `<span>${esc(t)}</span>`).join("")}</div>
   <h2>How you'd react</h2>
-  ${(r.scenarios || []).map((s) => `<div class="card scn"><h3>${esc(s.situation)}</h3><div dir="auto">${esc(s.prediction)}</div>
+  ${(r.scenarios || []).map((s) => `<div class="card scn" dir="auto"><h3 dir="auto">${esc(s.situation)}</h3><div dir="auto">${esc(s.prediction)}</div>
      ${opts.evidence !== false ? (s.evidence || []).map((e) => `<span class="chip">♪ ${esc(e)}</span>`).join("") : ""}</div>`).join("")}
   ${r.green_flag ? `<div class="flags"><div class="card"><b class="ok">Green flag</b><br><span dir="auto">${esc(r.green_flag)}</span></div>
      <div class="card"><b class="err">Red flag</b><br><span dir="auto">${esc(r.red_flag)}</span></div></div>` : ""}
