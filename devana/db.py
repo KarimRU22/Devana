@@ -68,6 +68,8 @@ def room_readings(code):
 
 
 def other_readings(rid, limit=20):
+    """Candidate decoys: real people first, never another reading by the same name (could be the same person)."""
     with conn() as c:
         return [_row(r) for r in c.execute(
-            "SELECT * FROM readings WHERE id<>? ORDER BY is_decoy, RANDOM() LIMIT ?", (rid, limit))]
+            "SELECT * FROM readings WHERE id<>? AND lower(name)<>(SELECT lower(name) FROM readings WHERE id=?) "
+            "ORDER BY is_decoy, RANDOM() LIMIT ?", (rid, rid, limit))]
