@@ -30,10 +30,12 @@ def reading_text(r):
 
 
 def strip_song_names(text, tracks):
+    """Case-insensitive redaction of titles and artists (v1 was case-sensitive and could leak)."""
+    import re
     for t in tracks:
         for s in (t["title"], t["artist"]):
             if len(s) > 3:
-                text = text.replace(s, "▇▇")
+                text = re.sub(re.escape(s), "▇▇", text, flags=re.I)
     return text
 
 
@@ -71,13 +73,13 @@ def run(variant_system, rounds, rng, SAMPLES):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rounds", type=int, default=2)
-    ap.add_argument("--set", choices=["easy", "hard"], default="hard",
-                    help="easy = 6 different genres (ceiling effect), hard = 6 similar mainstream playlists")
+    ap.add_argument("--set", choices=["easy", "hard", "all"], default="hard",
+                    help="easy = 6 different genres, hard = 6 similar mainstream playlists, all = both (12, chance 1/12)")
     args = ap.parse_args()
     if config.MOCK:
         raise SystemExit("Needs OPENAI_API_KEY (mock mode can't be evaluated)")
     rng = random.Random(7)
-    SAMPLES = HARD_SET if args.set == "hard" else globals()["SAMPLES"]
+    SAMPLES = {"hard": HARD_SET, "easy": globals()["SAMPLES"], "all": {**globals()["SAMPLES"], **HARD_SET}}[args.set]
     chance = 1 / len(SAMPLES)
     results = {}
     for name, system in (("baseline prompt", BASELINE), ("devana prompt (anti-Barnum)", llm.SYSTEM)):
