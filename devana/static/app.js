@@ -89,6 +89,7 @@ async function reading(id) {
   ${readingBody(r)}
   <p class="caveat">Confidence: <b>${esc(r.confidence)}</b>. ${esc(r.caveat)}
    ${r.grounding?.dropped ? ` Devana removed ${r.grounding.dropped} song citation(s) that weren't in your list.` : ""}</p>
+  <details class="card"><summary>Songs Devana used (${d.tracks.length})</summary><ol>${d.tracks.map((t) => `<li>${esc(t.title)}${t.artist ? ` <span class="sub">${esc(t.artist)}</span>` : ""}</li>`).join("")}</ol></details>
   <h2>Was it right?</h2>
   <div class="card"><div class="row" id="stars">${[1, 2, 3, 4, 5].map((n) => `<button class="ghost" data-s="${n}">${"★".repeat(n)}</button>`).join("")}</div></div>
   <div class="card"><b>Prove it isn't a horoscope.</b> <span class="sub">Vague readings fit everyone. Can you pick your own reading out of two when the songs are hidden?</span>

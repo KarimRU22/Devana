@@ -158,7 +158,7 @@ def tracks_from_image(data: bytes, mime: str):
         return [{"title": "Screenshot Song", "artist": "Mock Artist"}]
     url = f"data:{mime};base64,{base64.b64encode(data).decode()}"
     out = _chat_json("You read playlists from screenshots accurately.",
-                     [{"type": "text", "text": VISION_PROMPT}, {"type": "image_url", "image_url": {"url": url}}],
+                     [{"type": "text", "text": VISION_PROMPT}, {"type": "image_url", "image_url": {"url": url, "detail": "high"}}],
                      max_tokens=2000)
     return [{"title": str(t.get("title", "")).strip(), "artist": str(t.get("artist", "")).strip()}
             for t in out.get("tracks", []) if str(t.get("title", "")).strip()]
