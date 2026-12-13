@@ -44,7 +44,7 @@ def index():
 @app.get("/api/info")
 def info():
     return {"mock": config.MOCK, "model": None if config.MOCK else config.OPENAI_MODEL,
-            "spotify": bool(config.SPOTIFY_CLIENT_ID), "languages": llm.LANGUAGES, "samples": list(SAMPLES), "tipi_items": tipi.ITEMS}
+            "spotify": bool(config.SPOTIFY_CLIENT_ID), "languages": llm.LANGUAGES, "questions": llm.QUESTIONS, "samples": list(SAMPLES), "tipi_items": tipi.ITEMS}
 
 
 def _room_exists(code):
@@ -55,7 +55,8 @@ def _room_exists(code):
 @app.post("/api/readings")
 async def create_reading(request: Request, name: str = Form(..., max_length=40), text: str = Form(""),
                          spotify_url: str = Form(""), sample: str = Form(""),
-                         room: str = Form(""), language: str = Form("English"), image: Optional[UploadFile] = File(None)):
+                         room: str = Form(""), language: str = Form("English"),
+                         q1: str = Form(""), q2: str = Form(""), q3: str = Form(""), image: Optional[UploadFile] = File(None)):
     """One endpoint, four input sources: pasted text, screenshot, Spotify link, built-in sample."""
     name = name.strip() or "Anonymous"
     if language not in llm.LANGUAGES:
@@ -86,8 +87,10 @@ async def create_reading(request: Request, name: str = Form(..., max_length=40),
         tracks, source = parse_tracks(text, config.MAX_TRACKS), "paste"
     if len(tracks) < 3:
         raise HTTPException(422, "Need at least 3 songs to read your vibe.")
-    reading = llm.make_reading(tracks, seed=name + str(time.time()), language=language)
+    reading = llm.make_reading(tracks, seed=name + str(time.time()), language=language,
+                               answers=[q1, q2, q3])
     reading["language"] = language
+    reading["used_questions"] = any(x.strip() for x in (q1, q2, q3))
     rid = db.save_reading(name, tracks, reading, source, room)
     return {"id": rid, "name": name, "source": source, "tracks": tracks, "reading": reading}
 

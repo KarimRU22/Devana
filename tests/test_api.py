@@ -105,3 +105,9 @@ def test_delete_and_export():
     assert c.delete(f"/api/readings/{rid}").status_code == 200
     assert c.get(f"/api/readings/{rid}").status_code == 404
     assert rid not in c.get("/api/validation/export.csv").text
+
+
+def test_optional_questions_flag():
+    r = c.post("/api/readings", data={"name": "Q", "text": SONGS, "q1": "In the gym"}).json()
+    assert r["reading"]["used_questions"] is True
+    assert make("NoQ")["reading"]["used_questions"] is False

@@ -37,6 +37,8 @@ function inputForm(room) {
       <p class="sub">Spotify's 2026 developer rules block many playlists. If it fails, paste or screenshot instead.</p>
       <p><a class="btn ghost" href="/spotify/login" onclick="sessionStorage.setItem('devana:back', location.hash)">Or log in and pick one of your own playlists</a></p></div>
     <div data-p="sample" hidden><select id="sample">${(INFO.samples || []).map((s) => `<option>${esc(s)}</option>`).join("")}</select></div>
+    <details><summary class="sub">Optional: answer 3 quick questions for a spicier reading</summary>
+      ${(INFO.questions || []).map((q, i) => `<label>${esc(q)}</label><input id="q${i + 1}" maxlength="200">`).join("")}</details>
     <p><button id="go">${room ? "Join with my music" : "Read my vibe"}</button> <span id="msg"></span></p>
   </div>`;
 }
@@ -67,6 +69,7 @@ function wireForm(room, onDone) {
     const fd = new FormData();
     fd.append("name", document.getElementById("name").value.trim() || "Anonymous");
     if (room) fd.append("room", room);
+    ["q1", "q2", "q3"].forEach((q) => { const el = document.getElementById(q); if (el) fd.append(q, el.value); });
     const lang = document.getElementById("lang").value; fd.append("language", lang); localStorage.setItem("devana:lang", lang);
     if (tab === "paste") fd.append("text", document.getElementById("text").value);
     if (tab === "image") { const f = document.getElementById("image").files[0]; if (f) fd.append("image", f); }
