@@ -215,16 +215,23 @@ def create_room():
     raise HTTPException(500, "Could not allocate a room code")
 
 
+def pub(rid: str) -> str:
+    """Public member id shown to the room. The reading id stays private: it opens and deletes a reading."""
+    return token("member", rid)
+
+
 @app.get("/api/rooms/{code}")
-def get_room(code: str):
+def get_room(code: str, me: str = ""):
     code = code.upper()
     if not _room_exists(code):
         raise HTTPException(404, "Room not found")
     members = db.room_readings(code)
     with db.conn() as c:
         sup = c.execute("SELECT superlatives FROM rooms WHERE code=?", (code,)).fetchone()[0]
-    return {"code": code, "members": [{"id": m["id"], "name": m["name"],
-                                       "headline": m["reading"].get("headline")} for m in members],
+    # Headlines are only returned to their owner: they appear on game cards and would give answers away.
+    return {"code": code, "members": [{"id": pub(m["id"]), "name": m["name"], "you": m["id"] == me,
+                                       **({"headline": m["reading"].get("headline")} if m["id"] == me else {})}
+                                      for m in members],
             "superlatives": json.loads(sup) if sup else None}
 
 
@@ -246,7 +253,7 @@ def superlatives(code: str, request: Request):
 @app.get("/api/rooms/{code}/compat")
 def compat(code: str, a: str, b: str, request: Request):
     """Duo chemistry between two room members."""
-    members = {m["id"]: m for m in db.room_readings(code.upper())}
+    members = {pub(m["id"]): m for m in db.room_readings(code.upper())}
     if a not in members or b not in members or a == b:
         raise HTTPException(422, "Pick two different people from this room")
     rate_limit(request)
@@ -266,12 +273,12 @@ def game(code: str, me: str = ""):
               "reading": redact_reading({k: m["reading"].get(k) for k in keep}, m["tracks"])}
              for m in members if m["id"] != me]
     random.shuffle(cards)
-    return {"cards": cards, "players": [{"id": m["id"], "name": m["name"]} for m in members if m["id"] != me]}
+    return {"cards": cards, "players": [{"id": pub(m["id"]), "name": m["name"]} for m in members if m["id"] != me]}
 
 
 class GuessIn(BaseModel):
     guesser_id: str
-    guesses: dict[str, str] = Field(description="card token -> guessed player id")
+    guesses: dict[str, str] = Field(description="card token -> guessed player's public id")
 
 
 @app.post("/api/rooms/{code}/guesses")
@@ -281,13 +288,14 @@ def submit_guesses(code: str, body: GuessIn):
     if body.guesser_id not in members:
         raise HTTPException(403, "Only room members can guess")
     by_card = {token("card", code, rid): rid for rid in members}
+    by_pub = {pub(rid): rid for rid in members}
     n_options = len(members) - 1  # you know which card is yours
     results, answers = {}, {}
     with db.conn() as c:
         c.execute("DELETE FROM guesses WHERE room_code=? AND guesser_id=?", (code, body.guesser_id))
-        for card, guessed in body.guesses.items():
-            target = by_card.get(card)
-            if not target or target == body.guesser_id or guessed not in members:
+        for card, guessed_pub in body.guesses.items():
+            target, guessed = by_card.get(card), by_pub.get(guessed_pub)
+            if not target or target == body.guesser_id or not guessed:
                 continue
             c.execute("INSERT INTO guesses (room_code, guesser_id, target_id, guessed_id, n_options, created) "
                       "VALUES (?,?,?,?,?,?)", (code, body.guesser_id, target, guessed, n_options, time.time()))

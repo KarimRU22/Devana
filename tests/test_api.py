@@ -33,23 +33,27 @@ def test_sample_and_image():
 def test_room_flow_game_and_validation():
     code = c.post("/api/rooms").json()["code"]
     ids = [make(n, code)["id"] for n in ("A", "B", "C")]
-    room = c.get(f"/api/rooms/{code}").json()
+    room = c.get(f"/api/rooms/{code}", params={"me": ids[0]}).json()
     assert len(room["members"]) == 3
+    assert not any(m["id"] in ids for m in room["members"])  # private reading ids never leak
+    assert [("headline" in m) for m in room["members"]] == [True, False, False]
+    from devana.main import pub
+    pids = [pub(i) for i in ids]
     sup = c.post(f"/api/rooms/{code}/superlatives").json()
     assert len(sup["awards"]) == 3
-    cp = c.get(f"/api/rooms/{code}/compat", params={"a": ids[0], "b": ids[1]}).json()
+    cp = c.get(f"/api/rooms/{code}/compat", params={"a": pids[0], "b": pids[1]}).json()
     assert 0 <= cp["score"] <= 100 and cp["a"] == "A"
-    assert c.get(f"/api/rooms/{code}/compat", params={"a": ids[0], "b": ids[0]}).status_code == 422
+    assert c.get(f"/api/rooms/{code}/compat", params={"a": pids[0], "b": pids[0]}).status_code == 422
     game = c.get(f"/api/rooms/{code}/game", params={"me": ids[0]}).json()
     assert len(game["cards"]) == 2 and not any(x["card"] in ids for x in game["cards"])
-    assert ids[0] not in [p["id"] for p in game["players"]]
+    assert sorted(p["id"] for p in game["players"]) == sorted(pids[1:])
     # cheat check: card tokens reveal nothing; resolve them the way only the server can
     from devana.main import token
     card_of = {token("card", code, i): i for i in ids}
     cards = [x["card"] for x in game["cards"]]
     right, wrong = cards[0], cards[1]
     res = c.post(f"/api/rooms/{code}/guesses", json={"guesser_id": ids[0], "guesses": {
-        right: card_of[right], wrong: ids[0] if card_of[wrong] != ids[0] else ids[1], "junk": ids[1]}}).json()
+        right: pub(card_of[right]), wrong: pids[0], "junk": pids[1]}}).json()
     assert res["correct"] == 1 and res["total"] == 2 and set(res["answers"]) == {right, wrong}
     assert c.post(f"/api/rooms/{code}/guesses", json={"guesser_id": "nope", "guesses": {}}).status_code == 403
     lb = c.get(f"/api/rooms/{code}/leaderboard").json()

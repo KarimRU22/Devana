@@ -185,8 +185,8 @@ function roomStart() {
 }
 
 async function room(code) {
-  const d = await api("/api/rooms/" + code);
   const mine = me(code);
+  const d = await api(`/api/rooms/${code}?me=${encodeURIComponent(mine || "")}`);
   const sup = d.superlatives;
   html(`<p class="sub">Room code</p><div class="code">${esc(d.code)}</div>
   <p class="sub">Share the code or this page's link. <button class="ghost" id="refresh">Refresh</button></p>
@@ -228,7 +228,7 @@ async function room(code) {
   let known = d.members.length;
   poller = setInterval(async () => {
     if (!location.hash.toUpperCase().startsWith("#/ROOM/" + code)) return clearInterval(poller);
-    const n = await api("/api/rooms/" + code).catch(() => null);
+    const n = await api(`/api/rooms/${code}?me=${encodeURIComponent(me(code) || "")}`).catch(() => null);
     if (!n || n.members.length === known) return;
     known = n.members.length;
     if (me(code)) return room(code); // already joined: no form to lose, redraw everything (game button, counts)
@@ -245,7 +245,7 @@ async function room(code) {
   };
 }
 
-const membersHtml = (ms, mine) => ms.map((m) => `<div>${m.id === mine ? "⭐ " : ""}<b>${esc(m.name)}</b>${m.id === mine ? ` · <a href="#/r/${m.id}" style="color:var(--acc)">${esc(m.headline)}</a>` : ""}</div>`).join("") || "<span class='sub'>Nobody yet.</span>";
+const membersHtml = (ms, mine) => ms.map((m) => `<div>${m.you ? "⭐ " : ""}<b>${esc(m.name)}</b>${m.you ? ` · <a href="#/r/${mine}" style="color:var(--acc)">${esc(m.headline)}</a>` : ""}</div>`).join("") || "<span class='sub'>Nobody yet.</span>";
 let poller = null;
 const supHtml = (s) => `<div class="card"><p dir="auto"><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a) => `<div class="card"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}</div>`;
 
