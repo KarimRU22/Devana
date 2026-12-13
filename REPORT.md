@@ -71,11 +71,21 @@ RESULTS_PLACEHOLDER
 - Per-device rate limit (20 AI calls/hour) so friends can't drain your OpenAI credit.
 - Reading language selector.
 - Automated discrimination eval with baseline comparison.
+- Optional 3-question mode (your "ask the user a few questions" idea): answers add flavour, but readings must
+  still cite songs, and answers are passed as data so they can't steer the prompt. Readings record `used_questions`,
+  so you can later compare validation results with and without questions.
+- "Delete my data" button (removes the reading, test answers and guesses) and an anonymous CSV export of all
+  validation events (no names, no songs) for analysis in a notebook.
+- Blind test never uses a reading with the same name as the decoy (it could be you).
+- One automatic retry on OpenAI errors, then a friendly message instead of a crash.
+- Arabic text renders right-to-left; no-cache headers so friends always get the latest UI.
+- Dockerfile and a GitHub Actions workflow that runs the tests on every push (mock mode, no key needed).
 - XSS-safe rendering (all model output is HTML-escaped), upload size/type checks.
 
 ## Tests
-`.venv/bin/pytest -q`: 14 tests cover parsing, grounding, sanitizing, TIPI scoring, stats, the full room/game/
-blind/TIPI/validation API flow, rate limiting, screenshot extraction and Spotify routes. All pass in mock mode.
+`.venv/bin/pytest -q`: 17 tests cover parsing, grounding, sanitizing, TIPI scoring, stats, the full room/game/
+blind/TIPI/validation API flow, rate limiting, screenshot extraction, Spotify routes, delete/export, optional
+questions and AI-failure handling. All pass in mock mode.
 Real-model smoke tests run during the night: an English and an Egyptian-Arabic reading, screenshot extraction, superlatives and duo
 chemistry, plus the eval above. The whole night's OpenAI spend should be well under $0.50.
 
