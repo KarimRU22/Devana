@@ -79,3 +79,9 @@ def test_rate_limit(monkeypatch):
     with pytest.raises(main.HTTPException) as e:
         main.rate_limit(req)
     assert e.value.status_code == 429
+
+
+def test_extract_screenshots():
+    r = c.post("/api/extract", files=[("images", ("a.png", b"x", "image/png")), ("images", ("b.png", b"y", "image/png"))])
+    assert r.status_code == 200 and "Mock Artist - Screenshot Song" in r.json()["text"]
+    assert c.post("/api/extract", files=[("images", ("a.txt", b"x", "text/plain"))]).status_code == 415

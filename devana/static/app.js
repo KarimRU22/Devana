@@ -25,7 +25,8 @@ function inputForm(room) {
       <button data-t="spotify">Spotify link</button><button data-t="sample">Try a sample</button>
     </div>
     <div data-p="paste"><textarea id="text" placeholder="One song per line, any format:\nPhoebe Bridgers - Motion Sickness\nSkinny Love by Bon Iver\n..."></textarea></div>
-    <div data-p="image" hidden><label>Screenshot of a playlist (Spotify, Apple Music, YouTube Music…)</label><input type="file" id="image" accept="image/*"></div>
+    <div data-p="image" hidden><label>Screenshot of a playlist (Spotify, Apple Music, YouTube Music…)</label><input type="file" id="image" accept="image/*" multiple>
+      <p class="sub">Up to 5 screenshots. Devana reads the songs, then you can fix any typos before the reading.</p></div>
     <div data-p="spotify" hidden><label>Public playlist link</label><input id="spotify" placeholder="https://open.spotify.com/playlist/...">
       <p class="sub">Spotify's 2026 developer rules block many playlists. If it fails, paste or screenshot instead.</p></div>
     <div data-p="sample" hidden><select id="sample">${(INFO.samples || []).map((s) => `<option>${esc(s)}</option>`).join("")}</select></div>
@@ -40,6 +41,19 @@ function wireForm(room, onDone) {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
     document.querySelectorAll("[data-p]").forEach((p) => p.hidden = p.dataset.p !== tab);
   });
+  const switchTab = (t) => document.querySelector(`.tabs button[data-t="${t}"]`).click();
+  document.getElementById("image").onchange = async (e) => {
+    const files = [...e.target.files].slice(0, 5);
+    if (!files.length) return;
+    const fd = new FormData(); files.forEach((f) => fd.append("images", f));
+    const msg = document.getElementById("msg"); msg.className = ""; msg.textContent = "Reading your screenshot(s)…";
+    try {
+      const d = await api("/api/extract", { method: "POST", body: fd });
+      document.getElementById("text").value = d.text;
+      switchTab("paste");
+      msg.className = "ok"; msg.textContent = `Found ${d.tracks.length} songs. Fix any typos, then go.`;
+    } catch (err) { msg.className = "err"; msg.textContent = err.message; }
+  };
   document.getElementById("go").onclick = async (e) => {
     const fd = new FormData();
     fd.append("name", document.getElementById("name").value.trim() || "Anonymous");

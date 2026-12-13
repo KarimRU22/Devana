@@ -92,6 +92,25 @@ async def create_reading(request: Request, name: str = Form(..., max_length=40),
     return {"id": rid, "name": name, "source": source, "tracks": tracks, "reading": reading}
 
 
+@app.post("/api/extract")
+async def extract(request: Request, images: list[UploadFile] = File(...)):
+    """Screenshots -> editable song list. Several screenshots can be sent for long playlists.
+    The user reviews/fixes the list before a reading is made, because OCR misreads names."""
+    if len(images) > 5:
+        raise HTTPException(422, "Up to 5 screenshots at a time")
+    rate_limit(request)
+    tracks = []
+    for img in images:
+        data = await img.read()
+        if len(data) > MAX_IMAGE:
+            raise HTTPException(413, "Screenshot too large (max 6 MB)")
+        if not (img.content_type or "").startswith("image/"):
+            raise HTTPException(415, "Upload images only")
+        tracks += llm.tracks_from_image(data, img.content_type)
+    text = "\n".join(f'{t["artist"]} - {t["title"]}' if t["artist"] else t["title"] for t in tracks)
+    return {"tracks": parse_tracks(text, config.MAX_TRACKS), "text": text}
+
+
 @app.get("/api/readings/{rid}")
 def get_reading(rid: str):
     r = db.get_reading(rid)
