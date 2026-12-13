@@ -159,7 +159,22 @@ async function room(code) {
     <button id="sup" ${d.members.length < 2 ? "disabled" : ""}>${sup ? "Re-roll" : "Hand out"} superlatives</button>
     <a class="btn ${d.members.length < 3 || !mine ? "ghost" : ""}" href="${d.members.length >= 3 && mine ? `#/game/${code}` : "javascript:void 0"}">Whose reading is this?${d.members.length < 3 ? " (3+ people)" : !mine ? " (join first)" : ""}</a>
   </div>
-  <div id="supout">${sup ? supHtml(sup) : ""}</div>`);
+  <div id="supout">${sup ? supHtml(sup) : ""}</div>
+  ${d.members.length >= 2 ? `<h2>Duo chemistry</h2><div class="card"><div class="row">
+    <select id="ca">${d.members.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
+    <select id="cb">${d.members.map((m, i) => `<option value="${m.id}" ${i === 1 ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>
+    <button id="cgo" style="flex:0">Test</button></div><div id="cout"></div></div>` : ""}`);
+  const cgo = document.getElementById("cgo");
+  if (cgo) cgo.onclick = async () => {
+    const out = document.getElementById("cout");
+    cgo.disabled = true; out.innerHTML = "<p class='sub'>Checking the vibes…</p>";
+    try {
+      const c = await api(`/api/rooms/${code}/compat?a=${document.getElementById("ca").value}&b=${document.getElementById("cb").value}`);
+      out.innerHTML = `<p class="big">${c.score}%</p><h3>${esc(c.a)} × ${esc(c.b)}: ${esc(c.title)}</h3>
+        <p>🚗 ${esc(c.road_trip)}</p><p>✨ ${esc(c.best_at)}</p><p>⚔️ ${esc(c.clash)}</p><p>🎵 Peace treaty song: ${esc(c.shared_song)}</p>`;
+    } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    cgo.disabled = false;
+  };
   document.getElementById("refresh").onclick = () => room(code);
   if (!mine) wireForm(code, (r) => { localStorage.setItem("devana:me:" + code, r.id); room(code); });
   document.getElementById("sup").onclick = async (e) => {

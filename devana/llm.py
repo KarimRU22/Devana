@@ -183,3 +183,24 @@ def make_superlatives(members, language: str = "English") -> dict:
     valid = {m["name"] for m in members}
     out["awards"] = [a for a in out.get("awards", []) if a.get("name") in valid]
     return out
+
+
+COMPAT_SYSTEM = """You judge the musical chemistry of two friends for a party game, from their music readings and songs.
+Be funny, specific, kind. Return ONLY JSON:
+{"score": 0-100, "title": "2-5 word duo name", "road_trip": "who controls the aux and how it goes",
+ "best_at": "what they'd be great at together", "clash": "what they'd fight about", "shared_song": "a real song both would tolerate"}"""
+
+
+def make_compat(a, b, language: str = "English") -> dict:
+    if config.MOCK:
+        return {"score": 42, "title": "(mock) The Odd Couple", "road_trip": "(mock) Aux war by minute 3.",
+                "best_at": "(mock) Karaoke duets", "clash": "(mock) Skipping intros", "shared_song": "(mock) Mr. Brightside"}
+    brief = [{"name": p["name"], "headline": p["reading"].get("headline"), "tags": p["reading"].get("vibe_tags"),
+              "songs": [track_label(t) for t in p["tracks"][:25]]} for p in (a, b)]
+    out = _chat_json(COMPAT_SYSTEM + f"\nWrite the text in {language}; keep JSON keys in English.",
+                     json.dumps(brief, ensure_ascii=False), max_tokens=500)
+    try:
+        out["score"] = max(0, min(100, int(out.get("score", 50))))
+    except (TypeError, ValueError):
+        out["score"] = 50
+    return out

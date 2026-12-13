@@ -37,6 +37,9 @@ def test_room_flow_game_and_validation():
     assert len(room["members"]) == 3
     sup = c.post(f"/api/rooms/{code}/superlatives").json()
     assert len(sup["awards"]) == 3
+    cp = c.get(f"/api/rooms/{code}/compat", params={"a": ids[0], "b": ids[1]}).json()
+    assert 0 <= cp["score"] <= 100 and cp["a"] == "A"
+    assert c.get(f"/api/rooms/{code}/compat", params={"a": ids[0], "b": ids[0]}).status_code == 422
     game = c.get(f"/api/rooms/{code}/game").json()
     assert "name" not in str(game["cards"])[:0] and len(game["cards"]) == 3
     res = c.post(f"/api/rooms/{code}/guesses",

@@ -142,6 +142,17 @@ def superlatives(code: str, request: Request):
     return out
 
 
+@app.get("/api/rooms/{code}/compat")
+def compat(code: str, a: str, b: str, request: Request):
+    """Duo chemistry between two room members."""
+    members = {m["id"]: m for m in db.room_readings(code.upper())}
+    if a not in members or b not in members or a == b:
+        raise HTTPException(422, "Pick two different people from this room")
+    rate_limit(request)
+    out = llm.make_compat(members[a], members[b], members[a]["reading"].get("language", "English"))
+    return {"a": members[a]["name"], "b": members[b]["name"], **out}
+
+
 @app.get("/api/rooms/{code}/game")
 def game(code: str):
     """Anonymous readings for the 'whose reading is this?' game. Names are listed separately."""
