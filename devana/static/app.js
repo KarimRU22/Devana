@@ -4,6 +4,12 @@ let INFO = {};
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const html = (s) => { $app.innerHTML = s; };
+// navigator.clipboard only exists on https/localhost; friends on LAN use plain http, so fall back.
+async function copyText(t) {
+  if (navigator.clipboard) { try { await navigator.clipboard.writeText(t); return; } catch (_) { /* fall through */ } }
+  const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select();
+  document.execCommand("copy"); ta.remove();
+}
 const me = (code) => localStorage.getItem("devana:me:" + code);
 
 async function api(path, opts = {}) {
@@ -116,13 +122,13 @@ async function reading(id) {
     await api(`/api/readings/${id}/rating`, { method: "POST", json: { stars: +b.dataset.s } });
     document.getElementById("stars").innerHTML = `<span class="ok">Thanks! Ratings alone can't prove accuracy, which is why the blind test exists.</span>`;
   });
-  document.getElementById("copy").onclick = (e) => { navigator.clipboard.writeText(location.href); e.target.textContent = "Copied!"; };
+  document.getElementById("copy").onclick = (e) => { copyText(location.href); e.target.textContent = "Copied!"; };
   document.getElementById("share").onclick = async (e) => {
     const text = `🎧 Devana says ${d.name} is "${r.headline}"\n\n` +
       (r.scenarios || []).slice(0, 3).map((s) => `• ${s.situation}: ${s.prediction}`).join("\n") +
       `\n\n✅ ${r.green_flag}\n🚩 ${r.red_flag}\n\n${location.href}`;
     if (navigator.share) { try { await navigator.share({ text }); return; } catch (_) { /* fall back to copy */ } }
-    await navigator.clipboard.writeText(text); e.target.textContent = "Copied!";
+    await copyText(text); e.target.textContent = "Copied!";
   };
 }
 
