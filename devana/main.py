@@ -293,6 +293,26 @@ def submit_guesses(code: str, body: GuessIn):
             "chance_per_guess": round(1 / n_options, 3) if n_options else None}
 
 
+@app.get("/api/rooms/{code}/leaderboard")
+def leaderboard(code: str):
+    """Best guessers, and whose reading friends recognised most (a per-person 'how readable are you' score)."""
+    code = code.upper()
+    members = {m["id"]: m["name"] for m in db.room_readings(code)}
+    with db.conn() as c:
+        rows = c.execute("SELECT guesser_id, target_id, guessed_id FROM guesses WHERE room_code=?", (code,)).fetchall()
+    guessers, targets = {}, {}
+    for g, t, x in rows:
+        guessers.setdefault(g, [0, 0])
+        targets.setdefault(t, [0, 0])
+        guessers[g][0] += t == x
+        guessers[g][1] += 1
+        targets[t][0] += t == x
+        targets[t][1] += 1
+    fmt = lambda d: sorted(({"name": members.get(k, "?"), "correct": v[0], "total": v[1]} for k, v in d.items()),
+                           key=lambda r: (-r["correct"] / r["total"], -r["total"]))
+    return {"players_who_guessed": len(guessers), "best_guessers": fmt(guessers), "most_recognisable": fmt(targets)}
+
+
 # ---------- Validation: blind self-identification ----------
 
 def _decoy_for(rid):

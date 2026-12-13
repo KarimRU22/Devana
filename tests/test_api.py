@@ -52,6 +52,9 @@ def test_room_flow_game_and_validation():
         right: card_of[right], wrong: ids[0] if card_of[wrong] != ids[0] else ids[1], "junk": ids[1]}}).json()
     assert res["correct"] == 1 and res["total"] == 2 and set(res["answers"]) == {right, wrong}
     assert c.post(f"/api/rooms/{code}/guesses", json={"guesser_id": "nope", "guesses": {}}).status_code == 403
+    lb = c.get(f"/api/rooms/{code}/leaderboard").json()
+    assert lb["players_who_guessed"] == 1 and lb["best_guessers"] == [{"name": "A", "correct": 1, "total": 2}]
+    assert sum(r["total"] for r in lb["most_recognisable"]) == 2
 
     bt = c.get(f"/api/blind/{ids[0]}").json()
     assert all(o["option"] not in ids for o in bt["options"])

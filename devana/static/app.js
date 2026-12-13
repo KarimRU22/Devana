@@ -199,6 +199,7 @@ async function room(code) {
     <a class="btn ${d.members.length < 3 || !mine ? "ghost" : ""}" href="${d.members.length >= 3 && mine ? `#/game/${code}` : "javascript:void 0"}">Whose reading is this?${d.members.length < 3 ? " (3+ people)" : !mine ? " (join first)" : ""}</a>
   </div>
   <div id="supout">${sup ? supHtml(sup) : ""}</div>
+  <div id="lb"></div>
   ${d.members.length >= 2 ? `<h2>Duo chemistry</h2><div class="card"><div class="row">
     <select id="ca">${d.members.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
     <select id="cb">${d.members.map((m, i) => `<option value="${m.id}" ${i === 1 ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>
@@ -215,6 +216,13 @@ async function room(code) {
     cgo.disabled = false;
   };
   document.getElementById("refresh").onclick = () => room(code);
+  api(`/api/rooms/${code}/leaderboard`).then((lb) => {
+    if (!lb.players_who_guessed) return;
+    const list = (rows) => rows.map((r) => `<div>${esc(r.name)}: <b>${r.correct}/${r.total}</b></div>`).join("");
+    document.getElementById("lb").innerHTML = `<h2>Leaderboard (${lb.players_who_guessed} played)</h2>
+      <div class="flags"><div class="card"><b>🕵️ Best guessers</b>${list(lb.best_guessers)}</div>
+      <div class="card"><b>🔍 Most recognisable readings</b>${list(lb.most_recognisable)}</div></div>`;
+  }).catch(() => {});
   // Live member list while people join; only that card is redrawn, so a half-filled form isn't lost.
   clearInterval(poller);
   let known = d.members.length;
