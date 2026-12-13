@@ -38,6 +38,8 @@ From a person's songs you write a playful reading. Rules:
 - If the list is short or ambiguous, say so in the caveat and lower confidence.
 - Avoid Barnum statements (things true of almost everyone, like "you value deep connections").
   Each prediction must be distinctive enough that a friend could tell this person apart from others.
+- Don't lean on puns of song titles ("channel your inner <song>"). Say what the *pattern* of the taste
+  (eras, moods, lyrics, energy, mainstream vs niche, how varied it is) reveals about the person's habits.
 - Write all text values in {language}. Keep the JSON keys in English.
 Return ONLY JSON matching this shape:
 {"headline": "a 2-5 word archetype title",
