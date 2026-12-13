@@ -32,4 +32,4 @@ label{display:block;color:var(--dim);font-size:14px;margin:10px 0 4px}
 .scale{display:flex;gap:4px}.scale button{flex:1;padding:8px 0;background:transparent;color:var(--dim);border:1px solid var(--line)}
 .scale button.on{background:var(--acc);color:#14101f}
 table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
-@media(max-width:600px){.flags{grid-template-columns:1fr}h1{font-size:28px}}
+@media(max-width:600px){.flags{grid-template-columns:1fr}h1{font-size:28px}.row{flex-direction:column;align-items:stretch}.row>*{flex:1 1 auto!important;width:100%}.tabs{flex-wrap:wrap}.tabs button{flex:1 1 45%;padding:8px 6px;font-size:14px}main,header{padding-left:14px;padding-right:14px}}
