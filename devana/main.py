@@ -154,7 +154,7 @@ def superlatives(code: str, request: Request):
         raise HTTPException(422, "Need at least 2 people in the room")
     rate_limit(request)
     langs = [m["reading"].get("language", "English") for m in members]
-    out = llm.make_superlatives([{"name": m["name"], "reading": m["reading"]} for m in members],
+    out = llm.make_superlatives([{"name": m["name"], "reading": m["reading"], "tracks": m["tracks"]} for m in members],
                                 language=max(set(langs), key=langs.count))
     with db.conn() as c:
         c.execute("UPDATE rooms SET superlatives=? WHERE code=?", (json.dumps(out), code))

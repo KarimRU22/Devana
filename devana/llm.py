@@ -31,6 +31,7 @@ SCENARIOS = [
 SYSTEM = """You are Devana, a witty but honest music-personality reader for a party game among friends.
 From a person's songs you write a playful reading. Rules:
 - Base every claim on the actual songs/artists listed; cite them as evidence, copied exactly as given.
+- Address the person as "you"; never guess their gender.
 - Be funny and specific, never cruel, never about appearance, health, sexuality, religion or politics.
 - Big Five scores (0-100) are rough guesses; research links music taste to personality only weakly,
   so keep confidence honest and say what the guess rests on.
@@ -166,6 +167,8 @@ def tracks_from_image(data: bytes, mime: str):
 
 SUPERLATIVE_SYSTEM = """You hand out playful group superlatives at a party, based on each friend's music reading.
 Give each person exactly one award, all different, funny but kind, plus a one-line reason that references their music.
+Reasons must mention a specific song or artist from that person's list. Refer to people by name or "they";
+never guess anyone's gender from their name. Avoid generic praise.
 Also name the group's overall vibe. Return ONLY JSON:
 {"group_vibe": "one sentence", "awards": [{"name": "exact name given", "award": "Most likely to ...", "reason": "..."}]}"""
 
@@ -178,7 +181,8 @@ def make_superlatives(members, language: str = "English") -> dict:
                            for i, m in enumerate(members)]}
     brief = [{"name": m["name"], "headline": m["reading"].get("headline"),
               "tags": m["reading"].get("vibe_tags"),
-              "traits": {k: v["score"] for k, v in m["reading"]["traits"].items()}} for m in members]
+              "traits": {k: v["score"] for k, v in m["reading"]["traits"].items()},
+              "songs": [track_label(t) for t in m.get("tracks", [])[:15]]} for m in members]
     out = _chat_json(SUPERLATIVE_SYSTEM + f"\nWrite the text in {language}; keep JSON keys and names unchanged.", json.dumps(brief, ensure_ascii=False), max_tokens=900)
     valid = {m["name"] for m in members}
     out["awards"] = [a for a in out.get("awards", []) if a.get("name") in valid]
@@ -186,7 +190,7 @@ def make_superlatives(members, language: str = "English") -> dict:
 
 
 COMPAT_SYSTEM = """You judge the musical chemistry of two friends for a party game, from their music readings and songs.
-Be funny, specific, kind. Return ONLY JSON:
+Be funny, specific, kind. Use names or "they", never guess gender. Return ONLY JSON:
 {"score": 0-100, "title": "2-5 word duo name", "road_trip": "who controls the aux and how it goes",
  "best_at": "what they'd be great at together", "clash": "what they'd fight about", "shared_song": "a real song both would tolerate"}"""
 
