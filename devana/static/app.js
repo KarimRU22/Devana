@@ -238,7 +238,7 @@ async function room(code) {
   }, 5000);
   if (!mine) wireForm(code, (r) => { localStorage.setItem("devana:me:" + code, r.id); room(code); });
   document.getElementById("sup").onclick = async (e) => {
-    e.target.disabled = true; e.target.textContent = "Deliberating…";
+    e.target.disabled = true; e.target.textContent = "Deliberating…"; revealed = 1;
     try { document.getElementById("supout").innerHTML = supHtml(await api(`/api/rooms/${code}/superlatives`, { method: "POST" })); }
     catch (err) { document.getElementById("supout").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
     e.target.disabled = false; e.target.textContent = "Re-roll superlatives";
@@ -247,12 +247,13 @@ async function room(code) {
 
 const membersHtml = (ms, mine) => ms.map((m) => `<div>${m.you ? "⭐ " : ""}<b>${esc(m.name)}</b>${m.you ? ` · <a href="#/r/${mine}" style="color:var(--acc)">${esc(m.headline)}</a>` : ""}</div>`).join("") || "<span class='sub'>Nobody yet.</span>";
 let poller = null;
-const supHtml = (s) => `<div class="card"><p dir="auto"><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a, i) => `<div class="card award" ${i ? "hidden" : ""} dir="auto"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}
-  ${(s.awards || []).length > 1 ? `<button class="ghost" onclick="revealNext(this)">🥁 Reveal next award</button>` : ""}</div>`;
+const supHtml = (s) => `<div class="card"><p dir="auto"><i>${esc(s.group_vibe)}</i></p>${(s.awards || []).map((a, i) => `<div class="card award" ${i >= revealed ? "hidden" : ""} dir="auto"><b>${esc(a.name)}</b>: ${esc(a.award)}<br><span class="sub">${esc(a.reason)}</span></div>`).join("")}
+  ${(s.awards || []).length > revealed ? `<button class="ghost" onclick="revealNext(this)">🥁 Reveal next award</button>` : ""}</div>`;
 // Party pacing: awards appear one at a time.
+let revealed = 1; // survives live redraws of the room page
 window.revealNext = (btn) => {
   const next = btn.parentElement.querySelector(".award[hidden]");
-  if (next) next.hidden = false;
+  if (next) { next.hidden = false; revealed++; }
   if (!btn.parentElement.querySelector(".award[hidden]")) btn.remove();
 };
 
