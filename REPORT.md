@@ -61,7 +61,23 @@ An offline "Barnum test" that needs no humans: it makes a reading for each of th
 and asks a separate judge call to match readings to playlists (chance = 1/6). It runs twice: once with a
 **plain baseline prompt** and once with **Devana's anti-Barnum prompt**.
 
-RESULTS_PLACEHOLDER
+**Results so far** (gpt-4o-mini, raw JSON in `eval/results/`):
+
+| Run | Playlists (chance) | Baseline prompt | Devana prompt |
+|---|---|---|---|
+| Easy: 6 different genres | 6 (17%) | 12/12 | 12/12 |
+| Hard v1: 6 similar pop playlists | 6 (17%) | 12/12 | 10/12 |
+| All 12, **redaction bug fixed** | 12 (8%) | 7/12 (58%), p = 1.5e-5 | 5/12 (42%), p = 0.002 |
+| All 12, new prompt v3, 2 rounds | 12 (8%) | V3_BASE | V3_DEV |
+
+What this means (write it like this in interviews):
+1. **Readings are specific.** Even with song names hidden, a judge identifies the source playlist 4–7× above chance.
+2. **The first runs were invalid:** redaction was case-sensitive, so song names leaked ("video games" ≠ "Video Games").
+   Fixing it dropped accuracy from ~100% to ~50%. Finding and fixing your own evaluation's leak is the best story here.
+3. **The anti-Barnum prompt did not measurably beat the baseline** (n = 12–24 is too small to tell). An honest null result.
+4. **Limit:** this measures "specific to a playlist", not "accurate about a person". Only the human blind test and TIPI
+   comparison measure the latter, and they need a game night with friends.
+
 
 ## Additions I made on my own
 - Mock mode (no key → fake deterministic readings), so the app and tests run offline and for free.
