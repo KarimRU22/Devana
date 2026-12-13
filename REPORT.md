@@ -17,7 +17,7 @@ cd ~/Desktop/Github/Devana
 
 ## Features built
 
-### 1. Four ways to add music
+### 1. Five ways to add music
 | Input | How it's implemented |
 |---|---|
 | **Paste** | `devana/parsing.py` handles "Artist - Title", "Title by Artist", numbered lists, tab-separated (spreadsheet/Exportify), "Title, Artist", durations, bullets, comments, duplicates. Capped at 120 songs. |
@@ -38,8 +38,9 @@ cd ~/Desktop/Github/Devana
 
 ### 3. Group mode
 - **Rooms** with 4-letter codes (no I/O to avoid confusion). Each phone remembers which member it is (localStorage).
-  The member list updates live every 5 s without wiping a half-filled form.
-- **Superlatives:** one award per person, each citing a song from that person's list.
+  The member list updates live every 5 s without wiping a half-filled form. Layout tested at phone size.
+- **Superlatives:** one award per person, each citing a song from that person's list, revealed one at a time (🥁 button).
+- **Leaderboard:** best guessers and most recognisable readings.
 - **Duo chemistry:** score, duo name, who controls the aux on a road trip, what they'd fight about, a
   "peace treaty" song.
 - **"Whose reading is this?":** anonymous readings (song names hidden); each player matches them to friends and gets a score
@@ -57,21 +58,21 @@ cd ~/Desktop/Github/Devana
 `devana/stats.py` implements the binomial test and Pearson r without numpy (and is unit-tested).
 
 ### 5. Automated evaluation (`eval/discrimination.py`)
-An offline "Barnum test" that needs no humans: it makes a reading for each of the 6 sample playlists, hides the song names,
-and asks a separate judge call to match readings to playlists (chance = 1/6). It runs twice: once with a
+An offline "Barnum test" that needs no humans: it makes a reading for each sample playlist (6 easy, 6 similar "hard" ones, or all 12), hides the song names,
+and asks a separate judge call to match readings to playlists (chance = 1/N). It runs twice: once with a
 **plain baseline prompt** and once with **Devana's anti-Barnum prompt**.
 
 **Results so far** (gpt-4o-mini, raw JSON in `eval/results/`):
 
 | Run | Playlists (chance) | Baseline prompt | Devana prompt |
 |---|---|---|---|
-| Easy: 6 different genres | 6 (17%) | 12/12 | 12/12 |
-| Hard v1: 6 similar pop playlists | 6 (17%) | 12/12 | 10/12 |
+| Easy: 6 different genres *(leaky redaction)* | 6 (17%) | 12/12 | 12/12 |
+| Hard v1: 6 similar pop playlists *(leaky redaction)* | 6 (17%) | 12/12 | 10/12 |
 | All 12, **redaction bug fixed** | 12 (8%) | 7/12 (58%), p = 1.5e-5 | 5/12 (42%), p = 0.002 |
 | All 12, new prompt v3, 2 rounds | 12 (8%) | 11/24 (46%), p = 1.2e-6 | **13/24 (54%)**, p = 9.6e-9 |
 
 What this means (write it like this in interviews):
-1. **Readings are specific.** Even with song names hidden, a judge identifies the source playlist 4–7× above chance.
+1. **Readings are specific.** Even with song names hidden, a judge identifies the source playlist 5–7× above chance.
 2. **The first runs were invalid:** redaction was case-sensitive, so song names leaked ("video games" ≠ "Video Games").
    Fixing it dropped accuracy from ~100% to ~50%. Finding and fixing your own evaluation's leak is the best story here.
 3. **Prompt rules: no clear winner.** Run 3: 42% vs 58%. Run 4, after the no-title-puns rule: 54% vs 46%. With n = 12–24
@@ -119,7 +120,7 @@ What this means (write it like this in interviews):
 | Eval redaction was case-sensitive, so results were inflated | Fixed; numbers above are post-fix |
 
 ## Tests
-`.venv/bin/pytest -q`: 17 tests cover parsing, grounding, sanitizing, TIPI scoring, stats, the full room/game/
+`.venv/bin/pytest -q`: 18 tests cover parsing, grounding, sanitizing, TIPI scoring, stats, the full room/game/
 blind/TIPI/validation API flow, rate limiting, screenshot extraction, Spotify routes, delete/export, optional
 questions and AI-failure handling. All pass in mock mode.
 Real-model smoke tests run during the night: an English and an Egyptian-Arabic reading, screenshot extraction, superlatives and duo
