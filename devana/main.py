@@ -1,0 +1,277 @@
+import json
+import random
+import secrets
+import string
+import time
+from typing import Optional
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import config, db, llm, spotify, stats, tipi
+from .parsing import parse_tracks
+from .samples import SAMPLES
+
+app = FastAPI(title="Devana", description="Music-personality party game")
+STATIC = config.ROOT / "devana" / "static"
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+db.init()
+
+MAX_IMAGE = 6 * 1024 * 1024
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/info")
+def info():
+    return {"mock": config.MOCK, "model": None if config.MOCK else config.OPENAI_MODEL,
+            "spotify": bool(config.SPOTIFY_CLIENT_ID), "samples": list(SAMPLES), "tipi_items": tipi.ITEMS}
+
+
+def _room_exists(code):
+    with db.conn() as c:
+        return c.execute("SELECT 1 FROM rooms WHERE code=?", (code,)).fetchone() is not None
+
+
+@app.post("/api/readings")
+async def create_reading(name: str = Form(..., max_length=40), text: str = Form(""),
+                         spotify_url: str = Form(""), sample: str = Form(""),
+                         room: str = Form(""), image: Optional[UploadFile] = File(None)):
+    """One endpoint, four input sources: pasted text, screenshot, Spotify link, built-in sample."""
+    name = name.strip() or "Anonymous"
+    room = room.strip().upper() or None
+    if room and not _room_exists(room):
+        raise HTTPException(404, "Room not found")
+    tracks, source = [], None
+    if image is not None and image.filename:
+        data = await image.read()
+        if len(data) > MAX_IMAGE:
+            raise HTTPException(413, "Screenshot too large (max 6 MB)")
+        if not (image.content_type or "").startswith("image/"):
+            raise HTTPException(415, "Upload an image")
+        tracks, source = llm.tracks_from_image(data, image.content_type), "screenshot"
+    elif spotify_url.strip():
+        try:
+            _, tracks = spotify.fetch_playlist(spotify_url.strip(), config.MAX_TRACKS)
+        except spotify.SpotifyUnavailable as e:
+            raise HTTPException(422, str(e))
+        source = "spotify"
+    elif sample:
+        if sample not in SAMPLES:
+            raise HTTPException(404, "Unknown sample")
+        tracks, source = parse_tracks(SAMPLES[sample]), "sample"
+    else:
+        tracks, source = parse_tracks(text, config.MAX_TRACKS), "paste"
+    if len(tracks) < 3:
+        raise HTTPException(422, "Need at least 3 songs to read your vibe.")
+    reading = llm.make_reading(tracks, seed=name + str(time.time()))
+    rid = db.save_reading(name, tracks, reading, source, room)
+    return {"id": rid, "name": name, "source": source, "tracks": tracks, "reading": reading}
+
+
+@app.get("/api/readings/{rid}")
+def get_reading(rid: str):
+    r = db.get_reading(rid)
+    if not r:
+        raise HTTPException(404, "Reading not found")
+    return r
+
+
+# ---------- Rooms (group mode) ----------
+
+@app.post("/api/rooms")
+def create_room():
+    alphabet = "".join(c for c in string.ascii_uppercase if c not in "IO")
+    for _ in range(20):
+        code = "".join(secrets.choice(alphabet) for _ in range(4))
+        if not _room_exists(code):
+            with db.conn() as c:
+                c.execute("INSERT INTO rooms VALUES (?,?,NULL)", (code, time.time()))
+            return {"code": code}
+    raise HTTPException(500, "Could not allocate a room code")
+
+
+@app.get("/api/rooms/{code}")
+def get_room(code: str):
+    code = code.upper()
+    if not _room_exists(code):
+        raise HTTPException(404, "Room not found")
+    members = db.room_readings(code)
+    with db.conn() as c:
+        sup = c.execute("SELECT superlatives FROM rooms WHERE code=?", (code,)).fetchone()[0]
+    return {"code": code, "members": [{"id": m["id"], "name": m["name"],
+                                       "headline": m["reading"].get("headline")} for m in members],
+            "superlatives": json.loads(sup) if sup else None}
+
+
+@app.post("/api/rooms/{code}/superlatives")
+def superlatives(code: str):
+    code = code.upper()
+    members = db.room_readings(code)
+    if len(members) < 2:
+        raise HTTPException(422, "Need at least 2 people in the room")
+    out = llm.make_superlatives([{"name": m["name"], "reading": m["reading"]} for m in members])
+    with db.conn() as c:
+        c.execute("UPDATE rooms SET superlatives=? WHERE code=?", (json.dumps(out), code))
+    return out
+
+
+@app.get("/api/rooms/{code}/game")
+def game(code: str):
+    """Anonymous readings for the 'whose reading is this?' game. Names are listed separately."""
+    members = db.room_readings(code.upper())
+    if len(members) < 3:
+        raise HTTPException(422, "The guessing game needs at least 3 people")
+    cards = [{"card_id": m["id"], "reading": {k: m["reading"].get(k) for k in
+                                              ("headline", "identity", "vibe_tags", "scenarios", "green_flag", "red_flag")}}
+             for m in members]
+    random.shuffle(cards)
+    return {"cards": cards, "players": [{"id": m["id"], "name": m["name"]} for m in members]}
+
+
+class GuessIn(BaseModel):
+    guesser_id: str
+    guesses: dict[str, str] = Field(description="card_id -> guessed player id")
+
+
+@app.post("/api/rooms/{code}/guesses")
+def submit_guesses(code: str, body: GuessIn):
+    code = code.upper()
+    members = {m["id"] for m in db.room_readings(code)}
+    if body.guesser_id not in members:
+        raise HTTPException(403, "Only room members can guess")
+    n_options = len(members) - 1  # you know which card is yours
+    results = {}
+    with db.conn() as c:
+        c.execute("DELETE FROM guesses WHERE room_code=? AND guesser_id=?", (code, body.guesser_id))
+        for target, guessed in body.guesses.items():
+            if target == body.guesser_id or target not in members or guessed not in members:
+                continue
+            c.execute("INSERT INTO guesses (room_code, guesser_id, target_id, guessed_id, n_options, created) "
+                      "VALUES (?,?,?,?,?,?)", (code, body.guesser_id, target, guessed, n_options, time.time()))
+            results[target] = target == guessed
+    return {"correct": sum(results.values()), "total": len(results), "results": results,
+            "chance_per_guess": round(1 / n_options, 3) if n_options else None}
+
+
+# ---------- Validation: blind self-identification ----------
+
+def _decoy_for(rid):
+    others = db.other_readings(rid)
+    if others:
+        return others[0]
+    name = random.choice(list(SAMPLES))
+    tracks = parse_tracks(SAMPLES[name])
+    reading = llm.make_reading(tracks, seed=name)
+    did = db.save_reading(f"sample:{name}", tracks, reading, "sample", is_decoy=True)
+    return db.get_reading(did)
+
+
+@app.get("/api/blind/{rid}")
+def blind_test(rid: str):
+    own = db.get_reading(rid)
+    if not own:
+        raise HTTPException(404, "Reading not found")
+    decoy = _decoy_for(rid)
+    keys = ("headline", "identity", "vibe_tags", "traits", "scenarios")
+    # Song evidence is hidden: it would give the answer away.
+    def strip(r):
+        out = {k: r["reading"].get(k) for k in keys}
+        out["scenarios"] = [{"situation": s.get("situation"), "prediction": s.get("prediction")}
+                            for s in out.get("scenarios") or []]
+        return out
+    options = [{"option_id": own["id"], "reading": strip(own)}, {"option_id": decoy["id"], "reading": strip(decoy)}]
+    random.shuffle(options)
+    return {"options": options}
+
+
+class BlindIn(BaseModel):
+    picked_id: str
+    other_id: str
+
+
+@app.post("/api/blind/{rid}")
+def blind_answer(rid: str, body: BlindIn):
+    if not db.get_reading(rid) or rid not in (body.picked_id, body.other_id):
+        raise HTTPException(422, "Invalid trial")
+    decoy = body.other_id if body.picked_id == rid else body.picked_id
+    chose_own = body.picked_id == rid
+    with db.conn() as c:
+        c.execute("INSERT INTO blind_trials (reading_id, decoy_id, chose_own, created) VALUES (?,?,?,?)",
+                  (rid, decoy, int(chose_own), time.time()))
+    return {"chose_own": chose_own}
+
+
+# ---------- Validation: self-report ----------
+
+class TipiIn(BaseModel):
+    answers: list[int]
+
+
+@app.post("/api/readings/{rid}/tipi")
+def submit_tipi(rid: str, body: TipiIn):
+    r = db.get_reading(rid)
+    if not r:
+        raise HTTPException(404, "Reading not found")
+    try:
+        scores = tipi.score(body.answers)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    with db.conn() as c:
+        c.execute("INSERT OR REPLACE INTO tipi VALUES (?,?,?)", (rid, json.dumps(scores), time.time()))
+    predicted = {k: v["score"] for k, v in r["reading"]["traits"].items()}
+    return {"self_report": scores, "predicted": predicted,
+            "mean_abs_diff": round(sum(abs(scores[k] - predicted[k]) for k in scores) / 5, 1)}
+
+
+class RatingIn(BaseModel):
+    stars: int = Field(ge=1, le=5)
+
+
+@app.post("/api/readings/{rid}/rating")
+def rate(rid: str, body: RatingIn):
+    if not db.get_reading(rid):
+        raise HTTPException(404, "Reading not found")
+    with db.conn() as c:
+        c.execute("INSERT OR REPLACE INTO ratings VALUES (?,?,?)", (rid, body.stars, time.time()))
+    return {"ok": True}
+
+
+@app.get("/api/validation")
+def validation():
+    with db.conn() as c:
+        blind = c.execute("SELECT COUNT(*), COALESCE(SUM(chose_own),0) FROM blind_trials").fetchone()
+        g = c.execute("SELECT COUNT(*), COALESCE(SUM(target_id=guessed_id),0), AVG(1.0/n_options) FROM guesses").fetchone()
+        tip = c.execute("SELECT t.scores, r.reading FROM tipi t JOIN readings r ON r.id=t.reading_id").fetchall()
+        rat = c.execute("SELECT COUNT(*), AVG(stars) FROM ratings").fetchone()
+        rows = c.execute("SELECT reading FROM readings WHERE is_decoy=0").fetchall()
+    n, k = blind
+    gn, gk, gchance = g
+    corr = {}
+    for t in llm.TRAITS:
+        xs = [json.loads(p)["traits"][t]["score"] for _, p in tip]
+        ys = [json.loads(s)[t] for s, _ in tip]
+        r = stats.pearson(xs, ys)
+        corr[t] = None if r is None else round(r, 2)
+    kept = dropped = 0
+    for (rd,) in rows:
+        gr = json.loads(rd).get("grounding", {})
+        kept += gr.get("kept", 0)
+        dropped += gr.get("dropped", 0)
+    # Rating is the Barnum trap: high stars alone prove nothing. Shown next to the blind test on purpose.
+    return {
+        "blind_test": {"trials": n, "chose_own": k, "accuracy": round(k / n, 3) if n else None,
+                       "chance": 0.5, "p_value": round(stats.binomial_p_greater(k, n, 0.5), 4) if n else None},
+        "guess_game": {"guesses": gn, "correct": gk, "accuracy": round(gk / gn, 3) if gn else None,
+                       "chance": round(gchance, 3) if gchance else None,
+                       "p_value": round(stats.binomial_p_greater(gk, gn, gchance), 4) if gn else None},
+        "tipi": {"participants": len(tip), "pearson_r": corr},
+        "ratings": {"count": rat[0], "average_stars": round(rat[1], 2) if rat[1] else None},
+        "grounding": {"citations_kept": kept, "citations_dropped": dropped,
+                      "hallucination_rate": round(dropped / (kept + dropped), 3) if kept + dropped else None},
+    }

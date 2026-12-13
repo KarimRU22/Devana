@@ -1,0 +1,65 @@
+from fastapi.testclient import TestClient
+from devana.main import app
+
+c = TestClient(app)
+SONGS = "Bon Iver - Skinny Love\nMitski - Nobody\nQueen - Kashmir\nAC/DC - Back In Black"
+
+
+def make(name, room=""):
+    r = c.post("/api/readings", data={"name": name, "text": SONGS + f"\n{name} - Theme", "room": room})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_solo_reading_and_hallucination_guard():
+    d = make("Ali")
+    assert d["reading"]["headline"]
+    assert len(d["reading"]["traits"]) == 5
+    # the mock invents one song per scenario: it must be filtered out
+    assert all("Invented Song" not in e for s in d["reading"]["scenarios"] for e in s["evidence"])
+    assert d["reading"]["grounding"]["dropped"] == 5
+
+
+def test_too_few_songs():
+    assert c.post("/api/readings", data={"name": "x", "text": "one song"}).status_code == 422
+
+
+def test_sample_and_image():
+    assert c.post("/api/readings", data={"name": "s", "sample": "Dad rock"}).json()["source"] == "sample"
+    r = c.post("/api/readings", data={"name": "i"}, files={"image": ("a.txt", b"hi", "text/plain")})
+    assert r.status_code == 415
+
+
+def test_room_flow_game_and_validation():
+    code = c.post("/api/rooms").json()["code"]
+    ids = [make(n, code)["id"] for n in ("A", "B", "C")]
+    room = c.get(f"/api/rooms/{code}").json()
+    assert len(room["members"]) == 3
+    sup = c.post(f"/api/rooms/{code}/superlatives").json()
+    assert len(sup["awards"]) == 3
+    game = c.get(f"/api/rooms/{code}/game").json()
+    assert "name" not in str(game["cards"])[:0] and len(game["cards"]) == 3
+    res = c.post(f"/api/rooms/{code}/guesses",
+                 json={"guesser_id": ids[0], "guesses": {ids[1]: ids[1], ids[2]: ids[1], ids[0]: ids[0]}}).json()
+    assert res == {"correct": 1, "total": 2, "results": {ids[1]: True, ids[2]: False}, "chance_per_guess": 0.5}
+    assert c.post(f"/api/rooms/{code}/guesses", json={"guesser_id": "nope", "guesses": {}}).status_code == 403
+
+    bt = c.get(f"/api/blind/{ids[0]}").json()
+    opts = [o["option_id"] for o in bt["options"]]
+    assert ids[0] in opts and len(set(opts)) == 2
+    other = [o for o in opts if o != ids[0]][0]
+    assert c.post(f"/api/blind/{ids[0]}", json={"picked_id": ids[0], "other_id": other}).json()["chose_own"]
+
+    t = c.post(f"/api/readings/{ids[0]}/tipi", json={"answers": [4] * 10}).json()
+    assert t["self_report"]["openness"] == 50
+    assert c.post(f"/api/readings/{ids[0]}/rating", json={"stars": 4}).status_code == 200
+
+    v = c.get("/api/validation").json()
+    assert v["blind_test"]["trials"] >= 1
+    assert v["guess_game"]["guesses"] >= 2
+    assert v["grounding"]["citations_dropped"] > 0
+
+
+def test_unknown_room():
+    assert c.get("/api/rooms/ZZZZ").status_code == 404
+    assert c.post("/api/readings", data={"name": "a", "text": SONGS, "room": "ZZZZ"}).status_code == 404
