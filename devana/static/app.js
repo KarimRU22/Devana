@@ -111,12 +111,19 @@ async function reading(id) {
   <div class="card"><div class="row" id="stars">${[1, 2, 3, 4, 5].map((n) => `<button class="ghost" data-s="${n}">${"★".repeat(n)}</button>`).join("")}</div></div>
   <div class="card"><b>Prove it isn't a horoscope.</b> <span class="sub">Vague readings fit everyone. Can you pick your own reading out of two when the songs are hidden?</span>
    <p><a class="btn" href="#/blind/${id}">Take the blind test</a> <a class="btn ghost" href="#/tipi/${id}">Compare with a real personality quiz</a></p></div>
-  <p><button class="ghost" id="copy">Copy link to this reading</button></p>`);
+  <p class="row"><button class="ghost" id="copy">Copy link</button><button class="ghost" id="share">Share as text</button></p>`);
   document.querySelectorAll("#stars button").forEach((b) => b.onclick = async () => {
     await api(`/api/readings/${id}/rating`, { method: "POST", json: { stars: +b.dataset.s } });
     document.getElementById("stars").innerHTML = `<span class="ok">Thanks! Ratings alone can't prove accuracy, which is why the blind test exists.</span>`;
   });
   document.getElementById("copy").onclick = (e) => { navigator.clipboard.writeText(location.href); e.target.textContent = "Copied!"; };
+  document.getElementById("share").onclick = async (e) => {
+    const text = `🎧 Devana says ${d.name} is "${r.headline}"\n\n` +
+      (r.scenarios || []).slice(0, 3).map((s) => `• ${s.situation}: ${s.prediction}`).join("\n") +
+      `\n\n✅ ${r.green_flag}\n🚩 ${r.red_flag}\n\n${location.href}`;
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (_) { /* fall back to copy */ } }
+    await navigator.clipboard.writeText(text); e.target.textContent = "Copied!";
+  };
 }
 
 async function blind(id) {
