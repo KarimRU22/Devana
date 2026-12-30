@@ -7,6 +7,7 @@ from collections import defaultdict
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -87,10 +88,11 @@ async def create_reading(request: Request, name: str = Form(..., max_length=40),
         if not (image.content_type or "").startswith("image/"):
             raise HTTPException(415, "Upload an image")
         rate_limit(request)
-        tracks, source = llm.tracks_from_image(data, image.content_type), "screenshot"
+        tracks = await run_in_threadpool(llm.tracks_from_image, data, image.content_type)
+        source = "screenshot"
     elif spotify_url.strip():
         try:
-            _, tracks = spotify.fetch_playlist(spotify_url.strip(), config.MAX_TRACKS)
+            _, tracks = await run_in_threadpool(spotify.fetch_playlist, spotify_url.strip(), config.MAX_TRACKS)
         except spotify.SpotifyUnavailable as e:
             raise HTTPException(422, str(e))
         source = "spotify"
@@ -104,8 +106,9 @@ async def create_reading(request: Request, name: str = Form(..., max_length=40),
         raise HTTPException(422, "Need at least 3 songs to read your vibe.")
     if source != "screenshot":  # screenshots were already counted above
         rate_limit(request)
-    reading = llm.make_reading(tracks, seed=name + str(time.time()), language=language,
-                               answers=[q1, q2, q3])
+    # Blocking network calls run in a thread, so one slow AI reading doesn't freeze the app for everyone else.
+    reading = await run_in_threadpool(llm.make_reading, tracks, seed=name + str(time.time()), language=language,
+                                      answers=[q1, q2, q3])
     reading["language"] = language
     reading["used_questions"] = any(x.strip() for x in (q1, q2, q3))
     rid = db.save_reading(name, tracks, reading, source, room)
@@ -126,7 +129,7 @@ async def extract(request: Request, images: list[UploadFile] = File(...)):
             raise HTTPException(413, "Screenshot too large (max 6 MB)")
         if not (img.content_type or "").startswith("image/"):
             raise HTTPException(415, "Upload images only")
-        tracks += llm.tracks_from_image(data, img.content_type)
+        tracks += await run_in_threadpool(llm.tracks_from_image, data, img.content_type)
     text = "\n".join(f'{t["artist"]} - {t["title"]}' if t["artist"] else t["title"] for t in tracks)
     return {"tracks": parse_tracks(text, config.MAX_TRACKS), "text": text}
 

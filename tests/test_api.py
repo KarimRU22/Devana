@@ -137,3 +137,30 @@ def test_ai_failure_is_friendly(monkeypatch):
     main._calls.clear()
     r = c.post("/api/readings", data={"name": "E", "text": SONGS})
     assert r.status_code == 502 and "moment" in r.json()["detail"]
+
+
+def test_slow_reading_does_not_block_others(monkeypatch):
+    """While one AI reading is running, other requests must still be answered."""
+    import asyncio
+    import threading
+    import httpx
+    from devana import llm, main
+    started, release = threading.Event(), threading.Event()
+    real = llm.make_reading
+
+    def slow(*a, **k):
+        started.set()
+        assert release.wait(5), "other requests were blocked by the reading"
+        return real(*a, **k)
+    monkeypatch.setattr(llm, "make_reading", slow)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="http://test") as c:
+            task = asyncio.create_task(c.post("/api/readings", data={"name": "Slow", "sample": "Sad indie"}))
+            while not started.is_set():
+                await asyncio.sleep(0.01)
+            assert (await c.get("/api/info")).status_code == 200
+            assert not task.done()
+            release.set()
+            assert (await task).status_code == 200
+    asyncio.run(run())
